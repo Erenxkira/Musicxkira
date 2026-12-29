@@ -96,18 +96,26 @@ jobs:
           fi
 
       - name: Check build environment
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           chmod +x gradlew
           java -version
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            if echo "$GOOGLE_SERVICES_JSON" | grep -q '{'; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n ' | base64 -d > app/google-services.json
+            fi
+            echo "Restored app/google-services.json from GitHub secret."
+          fi
           for f in gradle/wrapper/gradle-wrapper.jar debug.keystore app/google-services.json .env.example; do
             if [ -f "$f" ]; then
               echo "OK: $f"
+            elif [ "$f" = "app/google-services.json" ]; then
+              echo "::warning::app/google-services.json not found — building APK without Firebase Sign-In/Cloud Sync. Add GOOGLE_SERVICES_JSON secret in repo Settings to enable it."
             else
               echo "MISSING: $f"
-              if [ "$f" = "app/google-services.json" ]; then
-                echo "ERROR: app/google-services.json is missing from the repo (needed for R.string.default_web_client_id)."
-                exit 1
-              fi
             fi
           done
 
@@ -121,10 +129,17 @@ jobs:
           EXIT_CODE=${PIPESTATUS[0]}
           set -e
           if [ "$EXIT_CODE" -ne 0 ]; then
+            ERR_LINES="$(grep -vE "^[[:space:]]+at " build.log | grep -E "^e: |^ERROR:|AAPT:|Execution failed|^\* What went wrong:|^> |^Caused by:|Unresolved reference|Could not |Failed to " | head -n 6 || true)"
+            if [ -z "$ERR_LINES" ]; then
+              ERR_LINES="$(grep -vE "^[[:space:]]+at " build.log | tail -n 6 || true)"
+            fi
             echo ""
             echo "=== EXACT ERROR ==="
-            grep -vE "^[[:space:]]+at " build.log | grep -E "^e: |^Execution failed|^\* What went wrong:|^> |^Caused by:" | head -n 5 || true
+            echo "$ERR_LINES"
             echo "=== END ==="
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error title=Build Error::$line"
+            done <<< "$ERR_LINES"
             exit "$EXIT_CODE"
           fi
 

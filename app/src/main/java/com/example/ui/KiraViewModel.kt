@@ -6,7 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
-import com.example.data.auth.authStateFlow
+import com.example.data.auth.firebaseAuthOrNull
+import com.example.data.auth.safeAuthStateFlow
 import com.example.data.model.AppSettings
 import com.example.data.model.ArtistItem
 import com.example.data.model.LyricsState
@@ -21,9 +22,7 @@ import com.example.playback.AudioEffectsConfig
 import com.example.playback.AudioEffectsStatus
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.YouTubePlaybackUiState
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -103,8 +102,8 @@ class KiraViewModel(
 
     val playbackState: StateFlow<PlaybackUiState> = playbackManager.state
 
-    val currentUser: StateFlow<FirebaseUser?> = Firebase.auth.authStateFlow()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, Firebase.auth.currentUser)
+    val currentUser: StateFlow<FirebaseUser?> = safeAuthStateFlow()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, firebaseAuthOrNull()?.currentUser)
 
     private val _onboardingState = MutableStateFlow(OnboardingUiState())
     val onboardingState: StateFlow<OnboardingUiState> = _onboardingState.asStateFlow()
@@ -229,7 +228,7 @@ class KiraViewModel(
                 }
 
                 // If Firebase already restored a signed-in session on startup, check cloud state once
-                val uid = Firebase.auth.currentUser?.uid
+                val uid = firebaseAuthOrNull()?.currentUser?.uid
                 if (!uid.isNullOrBlank() && syncedUidOnStartup != uid) {
                     syncedUidOnStartup = uid
                     syncCloudOnStartup(uid, prefs.onboardingCompleted, prefs.favoriteArtists)
@@ -253,7 +252,7 @@ class KiraViewModel(
                     }
                     settingsStore.saveOnboardingState(completed = true, artists = mergedArtists)
                 } else if (localCompleted && localArtists.isNotEmpty()) {
-                    val user = Firebase.auth.currentUser
+                    val user = firebaseAuthOrNull()?.currentUser
                     userSyncRepository.saveUserOnboarding(
                         userId = uid,
                         displayName = user?.displayName,
@@ -386,7 +385,7 @@ class KiraViewModel(
             }
             loadTrending()
 
-            val user = Firebase.auth.currentUser
+            val user = firebaseAuthOrNull()?.currentUser
             if (user != null) {
                 userSyncRepository.saveUserOnboarding(
                     userId = user.uid,

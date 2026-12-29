@@ -3,11 +3,10 @@ package com.example.data.repository
 import android.content.Context
 import android.util.Log
 import com.example.R
+import com.example.data.auth.firebaseAuthOrNull
 import com.example.data.model.ArtistItem
 import com.example.data.model.FavoriteArtistDoc
 import com.example.data.model.UserProfileDoc
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -36,7 +35,7 @@ fun handleFirestoreError(
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val currentUser = Firebase.auth.currentUser
+    val currentUser = firebaseAuthOrNull()?.currentUser
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)
@@ -70,17 +69,21 @@ data class CloudUserState(
     val favoriteArtists: List<ArtistItem>,
 )
 
-class UserSyncRepository(private val db: FirebaseFirestore) {
+class UserSyncRepository(private val db: FirebaseFirestore?) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        try {
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+        } catch (_: Exception) {
+            null
+        }
     )
 
-    private val auth = Firebase.auth
+    private val auth get() = firebaseAuthOrNull()
 
     private fun requireUserId(expectedUserId: String): String {
-        val uid = auth.currentUser?.uid
+        val uid = auth?.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
         check(uid == expectedUserId) { "Signed-in user changed; refusing cross-user Firestore operation." }
         return uid
@@ -93,10 +96,12 @@ class UserSyncRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun loadCloudUserState(userId: String): Result<CloudUserState> {
+        val firestore = db
+            ?: return Result.failure(IllegalStateException("Cloud sync is not configured in this build."))
         val userDocPath = "users/$userId"
         return try {
             val uid = requireUserId(userId)
-            val profileSnap = db.collection("users").document(uid).get().await()
+            val profileSnap = firestore.collection("users").document(uid).get().await()
             val profile = profileSnap.toObject(
                 UserProfileDoc::class.java,
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
@@ -104,7 +109,7 @@ class UserSyncRepository(private val db: FirebaseFirestore) {
 
             val artistsPath = "users/$uid/favoriteArtists"
             val artistDocs = try {
-                db.collection("users")
+                firestore.collection("users")
                     .document(uid)
                     .collection("favoriteArtists")
                     .get()
@@ -142,6 +147,8 @@ class UserSyncRepository(private val db: FirebaseFirestore) {
         onboardingCompleted: Boolean,
         artists: List<ArtistItem>,
     ): Result<Unit> {
+        val firestore = db
+            ?: return Result.failure(IllegalStateException("Cloud sync is not configured in this build."))
         val userDocPath = "users/$userId"
         return try {
             val uid = requireUserId(userId)
@@ -149,7 +156,7 @@ class UserSyncRepository(private val db: FirebaseFirestore) {
                 .distinctBy { sanitizeArtistId(it.id) }
                 .take(MAX_FAVORITE_ARTISTS)
 
-            val userRef = db.collection("users").document(uid)
+            val userRef = firestore.collection("users").document(uid)
             val existingProfile = userRef.get().await()
 
             val cleanDisplayName = displayName?.trim()?.takeIf { it.isNotEmpty() }?.take(100)
