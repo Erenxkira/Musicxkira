@@ -19,28 +19,71 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Prepare Android SDK
+      - name: Prepare Android SDK (API 37.0)
         run: |
+          set -e
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_ROOT" > local.properties
+
           mkdir -p "$SDK_ROOT/licenses"
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_ROOT/licenses/android-sdk-license"
           printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_ROOT/licenses/android-sdk-preview-license"
+
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          if [ -x "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          fi
+          echo "Using sdkmanager: ${SDKMANAGER:-NOT FOUND}"
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found in $SDK_ROOT"
+            exit 1
+          fi
+
+          # Update cmdline-tools so Major.Minor SDK packages (platforms;android-37.0) are supported.
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "cmdline-tools;latest" > /dev/null 2>&1 || true
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+
+          if [ ! -f "$SDK_ROOT/platforms/android-37.0/android.jar" ] || [ ! -d "$SDK_ROOT/build-tools/37.0.0" ]; then
             "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "build-tools;37.0.0" "platforms;android-37.0" || \
             "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=1 --install "platform-tools" "build-tools;37.0.0" "platforms;android-37.0" || \
-            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "build-tools;36.0.0" "platforms;android-37" || true
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=2 --install "platform-tools" "build-tools;37.0.0" "platforms;android-37.0" || \
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 --install "platform-tools" "build-tools;37.0.0" "platforms;android-37.0" || true
           fi
-          ls -la "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools" || true
+
+          # Bridge tools expecting android-37 if only android-37.0 exists.
+          if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
+            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
+          fi
+
+          echo "Installed platforms:"
+          ls -la "$SDK_ROOT/platforms" || true
+          echo "Installed build-tools:"
+          ls -la "$SDK_ROOT/build-tools" || true
+
+          if [ ! -f "$SDK_ROOT/platforms/android-37.0/android.jar" ]; then
+            echo "ERROR: platforms;android-37.0/android.jar is still missing!"
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --list 2>&1 | grep -iE "android-37|build-tools;37" | head -n 30 || true
+            exit 1
+          fi
 
       - name: Restore debug keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          elif [ ! -f debug.keystore ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
+          fi
+          if [ -f debug.keystore ]; then
+            if ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
+              echo "Decoded debug.keystore was invalid; generating a fresh debug keystore."
+              rm -f debug.keystore
+            fi
+          fi
+          if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -52,14 +95,39 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Make gradlew executable
-        run: chmod +x gradlew
+      - name: Check build environment
+        run: |
+          chmod +x gradlew
+          java -version
+          ls -la gradle/wrapper/gradle-wrapper.jar debug.keystore app/google-services.json .env.example 2>&1 || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon --no-configuration-cache --stacktrace
+        run: |
+          set +e
+          ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace 2>&1 | tee build.log
+          EXIT_CODE=${PIPESTATUS[0]}
+          set -e
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            echo ""
+            echo "================ ERROR SUMMARY ================"
+            grep -nE "^FAILURE:|^\* What went wrong:|^Execution failed for task|^e: |^Caused by:|Could not |Failed to |Unresolved reference|OutOfMemoryError" build.log | head -n 40 || true
+            echo "------------ FAILURE DETAILS ------------"
+            awk '/^FAILURE:/{f=1} f && c++<30' build.log || true
+            echo "==============================================="
+            exit "$EXIT_CODE"
+          fi
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
