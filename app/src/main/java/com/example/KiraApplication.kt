@@ -13,15 +13,19 @@ import com.example.data.repository.LibraryRepository
 import com.example.data.repository.LyricsRepository
 import com.example.data.repository.MusicRepository
 import com.example.data.repository.SourcesRepository
+import com.example.data.repository.UserSyncRepository
+import com.example.data.repository.YouTubeRepository
 import com.example.playback.PlaybackManager
 
 class AppContainer(application: Application) {
     private val database: KiraDatabase = KiraDatabase.getInstance(application)
     val customSourceService: CustomSourceService = CustomSourceService()
     val musicRepository: MusicRepository = MusicRepository(NetworkModule.audiusApi)
+    val youTubeRepository: YouTubeRepository = YouTubeRepository(NetworkModule.youTubeApi)
     val lyricsRepository: LyricsRepository = LyricsRepository(NetworkModule.lrcLibApi, customSourceService)
     val libraryRepository: LibraryRepository = LibraryRepository(database.libraryDao())
     val sourcesRepository: SourcesRepository = SourcesRepository(application, database.libraryDao(), customSourceService)
+    val userSyncRepository: UserSyncRepository = UserSyncRepository(application)
     val settingsStore: SettingsStore = SettingsStore(application)
     val playbackManager: PlaybackManager = PlaybackManager(application)
 }

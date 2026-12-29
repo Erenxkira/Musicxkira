@@ -1,5 +1,6 @@
 package com.example.data.api
 
+import com.example.data.model.ArtistItem
 import com.example.data.model.Track
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -29,7 +30,29 @@ data class AudiusUserDto(
     val id: String? = null,
     val name: String? = null,
     val handle: String? = null,
-)
+    @Json(name = "profile_picture") val profilePicture: AudiusArtworkDto? = null,
+    @Json(name = "is_verified") val isVerified: Boolean? = null,
+    @Json(name = "follower_count") val followerCount: Long? = null,
+) {
+    fun toArtistItem(fallbackPhotoUrl: String? = null): ArtistItem? {
+        val userId = id?.takeIf { it.isNotBlank() } ?: return null
+        val displayName = name?.trim()?.takeIf { it.isNotEmpty() }
+            ?: handle?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val photo = profilePicture?.size480?.takeIf { it.isNotBlank() }
+            ?: profilePicture?.size1000?.takeIf { it.isNotBlank() }
+            ?: profilePicture?.size150?.takeIf { it.isNotBlank() }
+            ?: fallbackPhotoUrl?.takeIf { it.isNotBlank() }
+        return ArtistItem(
+            id = userId,
+            name = displayName,
+            handle = handle.orEmpty(),
+            photoUrl = photo,
+            followerCount = (followerCount ?: 0L).coerceAtLeast(0L),
+            isVerified = isVerified == true,
+        )
+    }
+}
 
 @JsonClass(generateAdapter = true)
 data class AudiusTrackDto(
@@ -100,8 +123,15 @@ interface AudiusApi {
         @Query("app_name") appName: String = APP_NAME,
     ): AudiusSingleResponse<AudiusTrackDto>
 
+    @GET("users/search")
+    suspend fun searchUsers(
+        @Query("query") query: String,
+        @Query("limit") limit: Int = 24,
+        @Query("app_name") appName: String = APP_NAME,
+    ): AudiusListResponse<AudiusUserDto>
+
     companion object {
         const val BASE_URL = "https://api.audius.co/v1/"
-        const val APP_NAME = "KiraMusic"
+        const val APP_NAME = "KiraTune"
     }
 }

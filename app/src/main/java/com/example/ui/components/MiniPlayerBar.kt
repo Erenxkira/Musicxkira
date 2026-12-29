@@ -73,7 +73,7 @@ fun MiniPlayerBar(
     FrostedBarSurface(
         shape = RoundedCornerShape(24.dp),
         borderWidth = 1.1.dp,
-        tintStrength = 0.16f,
+        tintStrength = if (glass.miniPlayerTint) 0.16f else 0f,
         onClick = onExpand,
         modifier = modifier
             .fillMaxWidth()
@@ -140,7 +140,11 @@ fun MiniPlayerBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = current.artist,
+                            text = if (track.isYouTube) {
+                                "${stringResource(R.string.source_youtube_label)} · ${track.artist}"
+                            } else {
+                                current.artist
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -151,13 +155,13 @@ fun MiniPlayerBar(
                 }
 
                 IconButton(
-                    onClick = onTogglePlayPause,
+                    onClick = if (track.isYouTube) onExpand else onTogglePlayPause,
                     interactionSource = playInteraction,
                     modifier = Modifier
                         .springPress(playInteraction, pressedScale = 0.86f)
                         .testTag("mini_play_pause_button"),
                 ) {
-                    if (playbackState.isBuffering) {
+                    if (playbackState.isBuffering && !track.isYouTube) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
@@ -165,13 +169,17 @@ fun MiniPlayerBar(
                         )
                     } else {
                         Icon(
-                            imageVector = if (playbackState.isPlaying) {
+                            imageVector = if (!track.isYouTube && playbackState.isPlaying) {
                                 Icons.Rounded.Pause
                             } else {
                                 Icons.Rounded.PlayArrow
                             },
                             contentDescription = stringResource(
-                                if (playbackState.isPlaying) R.string.cd_pause else R.string.cd_play
+                                when {
+                                    track.isYouTube -> R.string.youtube_open_video
+                                    playbackState.isPlaying -> R.string.cd_pause
+                                    else -> R.string.cd_play
+                                }
                             ),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(26.dp),

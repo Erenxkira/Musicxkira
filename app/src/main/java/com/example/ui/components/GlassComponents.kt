@@ -102,6 +102,10 @@ fun LiquidAmbientBackground(
             .fillMaxSize()
             .background(bgBase),
     ) {
+        if (glass.materialLook || glass.liteMode) {
+            content()
+            return@Box
+        }
         val blurModifier = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && glass.blurDp > 0.5f) {
             Modifier.graphicsLayer {
                 renderEffect = android.graphics.RenderEffect.createBlurEffect(
@@ -294,22 +298,23 @@ fun FrostedBarSurface(
         label = "frostedBarPress",
     )
 
-    // 93% opacity solid-looking frosted base tinted delicately with the active album art color
+    val effectiveAlpha = if (glass.materialLook || glass.liteMode || glass.glassStyle == com.example.data.model.GlassStyle.SOLID) 1f else 0.94f
+    val appliedTint = if (glass.miniPlayerTint) tintStrength else 0f
     val baseSurface = if (glass.isDark) {
-        val base = Color(0xFF0E1422)
+        val base = if (glass.pureBlack) Color(0xFF0A0A0A) else Color(0xFF0E1422)
         Color(
-            red = (base.red * (1f - tintStrength) + glass.ambientPrimary.red * tintStrength).coerceIn(0f, 1f),
-            green = (base.green * (1f - tintStrength) + glass.ambientPrimary.green * tintStrength).coerceIn(0f, 1f),
-            blue = (base.blue * (1f - tintStrength) + glass.ambientPrimary.blue * tintStrength).coerceIn(0f, 1f),
-            alpha = 0.94f,
+            red = (base.red * (1f - appliedTint) + glass.ambientPrimary.red * appliedTint).coerceIn(0f, 1f),
+            green = (base.green * (1f - appliedTint) + glass.ambientPrimary.green * appliedTint).coerceIn(0f, 1f),
+            blue = (base.blue * (1f - appliedTint) + glass.ambientPrimary.blue * appliedTint).coerceIn(0f, 1f),
+            alpha = effectiveAlpha,
         )
     } else {
         val base = Color(0xFFF6F8FC)
         Color(
-            red = (base.red * (1f - tintStrength * 0.6f) + glass.ambientPrimary.red * (tintStrength * 0.6f)).coerceIn(0f, 1f),
-            green = (base.green * (1f - tintStrength * 0.6f) + glass.ambientPrimary.green * (tintStrength * 0.6f)).coerceIn(0f, 1f),
-            blue = (base.blue * (1f - tintStrength * 0.6f) + glass.ambientPrimary.blue * (tintStrength * 0.6f)).coerceIn(0f, 1f),
-            alpha = 0.94f,
+            red = (base.red * (1f - appliedTint * 0.6f) + glass.ambientPrimary.red * (appliedTint * 0.6f)).coerceIn(0f, 1f),
+            green = (base.green * (1f - appliedTint * 0.6f) + glass.ambientPrimary.green * (appliedTint * 0.6f)).coerceIn(0f, 1f),
+            blue = (base.blue * (1f - appliedTint * 0.6f) + glass.ambientPrimary.blue * (appliedTint * 0.6f)).coerceIn(0f, 1f),
+            alpha = effectiveAlpha,
         )
     }
 

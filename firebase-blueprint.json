@@ -1,0 +1,94 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Per-user onboarding status and profile metadata synced across devices for signed-in Google accounts.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this profile document."
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "Whether the user has completed or skipped the first-time favourite artist setup."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional display name from Google Sign-In (max 100 chars)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional profile photo URL from Google Sign-In (max 500 chars)."
+        },
+        "favoriteArtistCount": {
+          "type": "integer",
+          "description": "Count of saved favourite artists (0..50)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written once on create via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every write via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "FavoriteArtist": {
+      "title": "FavoriteArtist",
+      "description": "An artist selected by a signed-in user for personalized Home recommendations.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this favourite artist entry."
+        },
+        "artistId": {
+          "type": "string",
+          "description": "Source artist identifier matching the document ID (max 128 chars)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Artist display name (1..120 chars)."
+        },
+        "handle": {
+          "type": "string",
+          "description": "Optional artist handle (max 120 chars)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional HTTPS artist photo URL (max 600 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written once on create via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on write via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "artistId", "name", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Stores each signed-in user's onboarding completion status and lightweight profile metadata."
+    },
+    "/users/{userId}/favoriteArtists/{artistId}": {
+      "schema": {
+        "$ref": "#/entities/FavoriteArtist"
+      },
+      "description": "Stores each signed-in user's selected favourite artists for Home recommendations."
+    }
+  }
+}

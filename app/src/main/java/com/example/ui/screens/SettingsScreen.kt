@@ -1,22 +1,22 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -26,108 +26,265 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Animation
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.FormatAlignCenter
-import androidx.compose.material.icons.rounded.FormatAlignLeft
-import androidx.compose.material.icons.rounded.FormatAlignRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.SettingsBrightness
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import com.example.BuildConfig
 import com.example.R
-import com.example.data.model.ACCENT_COLOR_PRESETS
-import com.example.data.model.AccentMode
-import com.example.data.model.AnimationMode
+import com.example.data.auth.onGoogleSignInClicked
+import com.example.data.auth.signOutUser
 import com.example.data.model.AppSettings
-import com.example.data.model.ArtworkStyle
-import com.example.data.model.LyricsAlignment
+import com.example.data.model.ArtistItem
+import com.example.data.model.AudioFormatInfo
 import com.example.data.model.MusicSourceItem
-import com.example.data.model.MusicSourceType
-import com.example.data.model.RepeatModeOption
-import com.example.data.model.ThemePreference
-import com.example.ui.components.GlassChip
+import com.example.data.model.PageTransition
+import com.example.data.model.SourceTestResult
+import com.example.playback.AudioEffectsStatus
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.LiquidAmbientBackground
+import com.example.ui.components.UserAvatar
+import com.example.ui.screens.settings.AppearanceSettingsPage
+import com.example.ui.screens.settings.AudioSourcesSettingsPage
+import com.example.ui.screens.settings.EqualizerSettingsPage
+import com.example.ui.screens.settings.LyricsSettingsPage
+import com.example.ui.screens.settings.PlaybackSettingsPage
+import com.example.ui.screens.settings.SettingsGroupCard
+import com.example.ui.screens.settings.SettingsGroupLabel
+import com.example.ui.screens.settings.SettingsIconLead
+import com.example.ui.screens.settings.SettingsNavRow
+import com.example.ui.screens.settings.SettingsRowDivider
+import com.example.ui.screens.settings.SoundAndQualitySettingsPage
 import com.example.ui.theme.LocalGlassTokens
-import com.example.ui.theme.TabularTimestampStyle
-import kotlin.math.roundToInt
+import com.google.firebase.auth.FirebaseUser
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class SettingsRoute {
+    HUB,
+    AUDIO_SOURCES,
+    SOUND_AND_QUALITY,
+    EQUALIZER,
+    PLAYBACK,
+    LYRICS,
+    APPEARANCE,
+}
+
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
     allSources: List<MusicSourceItem>,
     localTrackCount: Int,
+    audioFormat: AudioFormatInfo = AudioFormatInfo(),
+    effectsStatus: AudioEffectsStatus = AudioEffectsStatus(),
+    youtubeKeyTestResult: SourceTestResult = SourceTestResult.Idle,
     onBack: () -> Unit,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onResetDefaults: () -> Unit,
+    onResetTips: () -> Unit = {},
+    onResetSessionHistory: () -> Unit = {},
     onToggleSourceEnabled: (MusicSourceItem, Boolean) -> Unit,
     onSetDefaultSource: (String) -> Unit,
+    onMoveSourceOrder: (Int, Int) -> Unit = { _, _ -> },
     onAddCustomSource: () -> Unit,
     onEditCustomSource: (MusicSourceItem) -> Unit,
     onDeleteCustomSource: (String) -> Unit,
     onImportLocalFiles: () -> Unit,
     onClearLocalFiles: () -> Unit,
+    onSaveYouTubeApiKey: (String) -> Unit = {},
+    onClearYouTubeApiKey: () -> Unit = {},
+    onTestYouTubeApiKey: (String) -> Unit = {},
+    currentUser: FirebaseUser? = null,
+    favoriteArtists: List<ArtistItem> = emptyList(),
+    onGoogleSignedIn: (FirebaseUser) -> Unit = {},
+    onSignedOut: () -> Unit = {},
+    onEditFavoriteArtists: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var currentRoute by rememberSaveable { mutableStateOf(SettingsRoute.HUB) }
+
+    AnimatedContent(
+        targetState = currentRoute,
+        transitionSpec = {
+            when (settings.pageTransition) {
+                PageTransition.NONE -> fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                PageTransition.FADE -> fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                PageTransition.PUSH -> {
+                    if (targetState == SettingsRoute.HUB) {
+                        (slideInHorizontally(tween(220)) { -it / 4 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(140)))
+                    } else {
+                        (slideInHorizontally(tween(220)) { it / 3 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(220)) { -it / 4 } + fadeOut(tween(140)))
+                    }
+                }
+            }
+        },
+        modifier = modifier.fillMaxSize(),
+        label = "settingsSubPage",
+    ) { route ->
+        when (route) {
+            SettingsRoute.HUB -> SettingsHubPage(
+                settings = settings,
+                allSources = allSources,
+                currentUser = currentUser,
+                favoriteArtists = favoriteArtists,
+                onBack = onBack,
+                onNavigate = { currentRoute = it },
+                onGoogleSignedIn = onGoogleSignedIn,
+                onSignedOut = onSignedOut,
+                onEditFavoriteArtists = onEditFavoriteArtists,
+                onOpenAbout = onOpenAbout,
+                onResetDefaults = onResetDefaults,
+            )
+
+            SettingsRoute.AUDIO_SOURCES -> AudioSourcesSettingsPage(
+                settings = settings,
+                allSources = allSources,
+                localTrackCount = localTrackCount,
+                youtubeKeyTestResult = youtubeKeyTestResult,
+                onBack = { currentRoute = SettingsRoute.HUB },
+                onToggleSourceEnabled = onToggleSourceEnabled,
+                onSetDefaultSource = onSetDefaultSource,
+                onMoveSourceOrder = onMoveSourceOrder,
+                onAddCustomSource = onAddCustomSource,
+                onEditCustomSource = onEditCustomSource,
+                onDeleteCustomSource = onDeleteCustomSource,
+                onImportLocalFiles = onImportLocalFiles,
+                onClearLocalFiles = onClearLocalFiles,
+                onSaveYouTubeApiKey = onSaveYouTubeApiKey,
+                onClearYouTubeApiKey = onClearYouTubeApiKey,
+                onTestYouTubeApiKey = onTestYouTubeApiKey,
+            )
+
+            SettingsRoute.SOUND_AND_QUALITY -> SoundAndQualitySettingsPage(
+                settings = settings,
+                audioFormat = audioFormat,
+                effectsStatus = effectsStatus,
+                onBack = { currentRoute = SettingsRoute.HUB },
+                onUpdateSettings = onUpdateSettings,
+                onOpenEqualizer = { currentRoute = SettingsRoute.EQUALIZER },
+            )
+
+            SettingsRoute.EQUALIZER -> EqualizerSettingsPage(
+                settings = settings,
+                effectsStatus = effectsStatus,
+                onBack = { currentRoute = SettingsRoute.SOUND_AND_QUALITY },
+                onUpdateSettings = onUpdateSettings,
+            )
+
+            SettingsRoute.PLAYBACK -> PlaybackSettingsPage(
+                settings = settings,
+                onBack = { currentRoute = SettingsRoute.HUB },
+                onUpdateSettings = onUpdateSettings,
+                onResetSessionHistory = onResetSessionHistory,
+            )
+
+            SettingsRoute.LYRICS -> LyricsSettingsPage(
+                settings = settings,
+                onBack = { currentRoute = SettingsRoute.HUB },
+                onUpdateSettings = onUpdateSettings,
+            )
+
+            SettingsRoute.APPEARANCE -> AppearanceSettingsPage(
+                settings = settings,
+                onBack = { currentRoute = SettingsRoute.HUB },
+                onUpdateSettings = onUpdateSettings,
+                onResetTips = onResetTips,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsHubPage(
+    settings: AppSettings,
+    allSources: List<MusicSourceItem>,
+    currentUser: FirebaseUser?,
+    favoriteArtists: List<ArtistItem>,
+    onBack: () -> Unit,
+    onNavigate: (SettingsRoute) -> Unit,
+    onGoogleSignedIn: (FirebaseUser) -> Unit,
+    onSignedOut: () -> Unit,
+    onEditFavoriteArtists: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onResetDefaults: () -> Unit,
+) {
     val glass = LocalGlassTokens.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var showAccountDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
-    var sourcePendingDelete by remember { mutableStateOf<MusicSourceItem?>(null) }
+    var isSigningIn by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
 
     BackHandler(onBack = onBack)
 
-    LiquidAmbientBackground(modifier = modifier.fillMaxSize()) {
+    val q = searchQuery.trim().lowercase()
+    fun matches(vararg keywords: String): Boolean =
+        q.isEmpty() || keywords.any { it.lowercase().contains(q) }
+
+    val showAccount = matches("account", "google", "sign in", "sign out", "profile", "sync")
+    val showArtists = matches("artists", "favourite", "favorite", "taste", "recommendations")
+    val showSources = matches("audio", "sources", "audius", "youtube", "api", "key", "local", "files", "radio", "stream", "priority", "order")
+    val showSound = matches("sound", "quality", "equalizer", "eq", "bass", "clarity", "spatial", "loudness", "volume", "codec", "effects")
+    val showPlayback = matches("playback", "crossfade", "fade", "autoplay", "shuffle", "repeat", "headphones", "video", "recents", "mute")
+    val showLyrics = matches("lyrics", "synced", "text", "size", "alignment", "glow", "blur", "screen", "lrclib", "status bar")
+    val showAppearance = matches("appearance", "theme", "light", "dark", "pure black", "oled", "material", "glass", "frost", "blur", "color", "colour", "accent", "palette", "artwork", "haptics", "tips", "dock", "lite", "performance", "animation")
+    val showAbout = matches("about", "version", "build", "developer", "github", "ali", "kira", "source")
+    val showReset = matches("reset", "defaults", "restore")
+    val anyMatch = showAccount || showArtists || showSources || showSound || showPlayback || showLyrics || showAppearance || showAbout || showReset
+
+    val enabledSourceCount = allSources.count { it.isEnabled }
+    val activeEffectsCount = listOf(
+        settings.equalizerEnabled,
+        settings.loudnessNormalization,
+        settings.clarityEnabled,
+        settings.spatialAudioEnabled,
+    ).count { it }
+
+    LiquidAmbientBackground(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -139,16 +296,13 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 680.dp)
-                    .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(top = 10.dp, bottom = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(horizontal = 16.dp)
+                    .testTag("settings_screen"),
+                contentPadding = PaddingValues(top = 10.dp, bottom = 40.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Header
-                item(key = "settings_header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                item(key = "hub_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         GlassPanel(
                             shape = CircleShape,
                             elevated = true,
@@ -167,448 +321,333 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = stringResource(R.string.settings_title),
-                            style = MaterialTheme.typography.headlineLarge,
+                            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
                         )
-                    }
-                }
-
-                // SECTION: APPEARANCE
-                item(key = "section_appearance") {
-                    SettingsSectionCard(
-                        icon = Icons.Rounded.Palette,
-                        title = stringResource(R.string.settings_section_appearance),
-                    ) {
-                        Text(
-                            text = "Theme",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            GlassChip(
-                                label = stringResource(R.string.theme_system),
-                                selected = settings.themePreference == ThemePreference.SYSTEM,
-                                leadingIcon = Icons.Rounded.SettingsBrightness,
-                                onClick = {
-                                    onUpdateSettings { it.copy(themePreference = ThemePreference.SYSTEM) }
-                                },
-                                modifier = Modifier.testTag("settings_theme_system"),
-                            )
-                            GlassChip(
-                                label = stringResource(R.string.theme_light),
-                                selected = settings.themePreference == ThemePreference.LIGHT,
-                                leadingIcon = Icons.Rounded.LightMode,
-                                onClick = {
-                                    onUpdateSettings { it.copy(themePreference = ThemePreference.LIGHT) }
-                                },
-                                modifier = Modifier.testTag("settings_theme_light"),
-                            )
-                            GlassChip(
-                                label = stringResource(R.string.theme_dark),
-                                selected = settings.themePreference == ThemePreference.DARK,
-                                leadingIcon = Icons.Rounded.DarkMode,
-                                onClick = {
-                                    onUpdateSettings { it.copy(themePreference = ThemePreference.DARK) }
-                                },
-                                modifier = Modifier.testTag("settings_theme_dark"),
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.settings_accent_color),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            GlassChip(
-                                label = stringResource(R.string.settings_accent_album_art),
-                                selected = settings.accentMode == AccentMode.ALBUM_ART,
-                                leadingIcon = Icons.Rounded.AutoAwesome,
-                                onClick = {
-                                    onUpdateSettings { it.copy(accentMode = AccentMode.ALBUM_ART) }
-                                },
-                                modifier = Modifier.testTag("accent_album_art"),
-                            )
-                            GlassChip(
-                                label = stringResource(R.string.settings_accent_custom),
-                                selected = settings.accentMode == AccentMode.CUSTOM,
-                                leadingIcon = Icons.Rounded.Palette,
-                                onClick = {
-                                    onUpdateSettings { it.copy(accentMode = AccentMode.CUSTOM) }
-                                },
-                                modifier = Modifier.testTag("accent_custom"),
-                            )
-                        }
-
-                        if (settings.accentMode == AccentMode.CUSTOM) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ACCENT_COLOR_PRESETS.forEach { (label, argb) ->
-                                    val selected = settings.customAccentArgb == argb
-                                    Box(
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(argb.toInt()))
-                                            .border(
-                                                width = if (selected) 3.dp else 1.dp,
-                                                color = if (selected) Color.White else Color.White.copy(alpha = 0.3f),
-                                                shape = CircleShape,
-                                            )
-                                            .clickable {
-                                                onUpdateSettings {
-                                                    it.copy(
-                                                        accentMode = AccentMode.CUSTOM,
-                                                        customAccentArgb = argb,
-                                                    )
-                                                }
-                                            }
-                                            .testTag("accent_swatch_$label"),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = label,
-                                                tint = Color(0xFF0B1020),
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = {
+                                Text(
+                                    text = stringResource(R.string.settings_search_hint),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.cd_clear_search),
+                                        )
                                     }
                                 }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-                        LabeledSliderRow(
-                            label = stringResource(R.string.settings_glass_blur),
-                            valueText = "${settings.glassBlurDp.roundToInt()} dp",
-                            value = settings.glassBlurDp,
-                            valueRange = 0f..28f,
-                            onValueChange = { v ->
-                                onUpdateSettings { it.copy(glassBlurDp = v) }
                             },
-                            testTag = "slider_glass_blur",
-                        )
-
-                        LabeledSliderRow(
-                            label = stringResource(R.string.settings_glass_transparency),
-                            valueText = "${(settings.glassTransparency * 100).roundToInt()}%",
-                            value = settings.glassTransparency,
-                            valueRange = 0f..1f,
-                            onValueChange = { v ->
-                                onUpdateSettings { it.copy(glassTransparency = v) }
-                            },
-                            testTag = "slider_glass_frost",
-                        )
-                    }
-                }
-
-                // SECTION: ARTWORK & MOTION
-                item(key = "section_artwork_motion") {
-                    SettingsSectionCard(
-                        icon = Icons.Rounded.Animation,
-                        title = stringResource(R.string.settings_section_artwork),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_animation),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            AnimationMode.entries.forEach { mode ->
-                                GlassChip(
-                                    label = mode.label,
-                                    selected = settings.animationMode == mode,
-                                    onClick = {
-                                        onUpdateSettings { it.copy(animationMode = mode) }
-                                    },
-                                    modifier = Modifier.testTag("anim_mode_${mode.name}"),
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.settings_artwork_style),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(
+                            singleLine = true,
+                            shape = CircleShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = glass.pillFill,
+                                unfocusedContainerColor = glass.pillFill,
+                                focusedBorderColor = glass.accentGlow.copy(alpha = 0.6f),
+                                unfocusedBorderColor = Color.Transparent,
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ArtworkStyle.entries.forEach { style ->
-                                GlassChip(
-                                    label = style.label,
-                                    selected = settings.artworkStyle == style,
-                                    leadingIcon = if (style == ArtworkStyle.SPINNING_DISC) Icons.Rounded.Album else null,
-                                    onClick = {
-                                        onUpdateSettings { it.copy(artworkStyle = style) }
+                                .testTag("settings_search_input"),
+                        )
+                    }
+                }
+
+                if (!anyMatch) {
+                    item(key = "hub_no_matches") {
+                        Text(
+                            text = stringResource(R.string.settings_no_matches),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                        )
+                    }
+                }
+
+                // YOU
+                if (showAccount || showArtists) {
+                    item(key = "hub_you_label") {
+                        SettingsGroupLabel(stringResource(R.string.settings_group_you))
+                    }
+                    item(key = "hub_you_card") {
+                        SettingsGroupCard {
+                            if (showAccount) {
+                                SettingsNavRow(
+                                    leading = { UserAvatar(user = currentUser, size = 32.dp) },
+                                    title = "Account & integrations",
+                                    subtitle = currentUser?.displayName?.takeIf { it.isNotBlank() }
+                                        ?: currentUser?.email
+                                        ?: stringResource(R.string.settings_account_subtitle_guest),
+                                    onClick = { showAccountDialog = true },
+                                    testTag = "hub_account_row",
+                                )
+                            }
+                            if (showAccount && showArtists) SettingsRowDivider()
+                            if (showArtists) {
+                                SettingsNavRow(
+                                    leading = {
+                                        SettingsIconLead(
+                                            Icons.Rounded.Favorite,
+                                            tint = glass.accentGlow.copy(alpha = 1f),
+                                        )
                                     },
-                                    modifier = Modifier.testTag("artwork_style_${style.name}"),
+                                    title = stringResource(R.string.settings_favorite_artists),
+                                    subtitle = if (favoriteArtists.isEmpty()) {
+                                        stringResource(R.string.settings_no_favorite_artists)
+                                    } else {
+                                        favoriteArtists.take(4).joinToString(", ") { it.name } +
+                                            if (favoriteArtists.size > 4) " +${favoriteArtists.size - 4}" else ""
+                                    },
+                                    onClick = onEditFavoriteArtists,
+                                    testTag = "settings_edit_artists_button",
                                 )
                             }
                         }
                     }
                 }
 
-                // SECTION: LYRICS
-                item(key = "section_lyrics") {
-                    SettingsSectionCard(
-                        icon = Icons.Rounded.Lyrics,
-                        title = stringResource(R.string.settings_section_lyrics),
-                    ) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_lyrics_enabled),
-                            subtitle = "Show synced and plain lyrics in Now Playing",
-                            checked = settings.lyricsEnabled,
-                            onCheckedChange = { enabled ->
-                                onUpdateSettings { it.copy(lyricsEnabled = enabled) }
-                            },
-                            testTag = "switch_lyrics_enabled",
-                        )
-
-                        LabeledSliderRow(
-                            label = stringResource(R.string.settings_lyrics_size),
-                            valueText = "${settings.lyricsTextSizeSp.roundToInt()} sp",
-                            value = settings.lyricsTextSizeSp,
-                            valueRange = 14f..28f,
-                            onValueChange = { v ->
-                                onUpdateSettings { it.copy(lyricsTextSizeSp = v) }
-                            },
-                            testTag = "slider_lyrics_size",
-                        )
-
-                        Text(
-                            text = stringResource(R.string.settings_lyrics_alignment),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            LyricsAlignment.entries.forEach { align ->
-                                val icon = when (align) {
-                                    LyricsAlignment.LEFT -> Icons.Rounded.FormatAlignLeft
-                                    LyricsAlignment.CENTER -> Icons.Rounded.FormatAlignCenter
-                                    LyricsAlignment.RIGHT -> Icons.Rounded.FormatAlignRight
-                                }
-                                GlassChip(
-                                    label = align.label,
-                                    selected = settings.lyricsAlignment == align,
-                                    leadingIcon = icon,
-                                    onClick = {
-                                        onUpdateSettings { it.copy(lyricsAlignment = align) }
+                // LISTENING
+                if (showSources || showSound || showPlayback || showLyrics) {
+                    item(key = "hub_listening_label") {
+                        SettingsGroupLabel(stringResource(R.string.settings_group_listening))
+                    }
+                    item(key = "hub_listening_card") {
+                        SettingsGroupCard {
+                            var needsDivider = false
+                            if (showSources) {
+                                SettingsNavRow(
+                                    leading = { SettingsIconLead(Icons.Rounded.Extension) },
+                                    title = "Audio sources",
+                                    subtitle = "$enabledSourceCount active · choose the priority order, YouTube key & local files",
+                                    onClick = { onNavigate(SettingsRoute.AUDIO_SOURCES) },
+                                    testTag = "hub_sources_row",
+                                )
+                                needsDivider = true
+                            }
+                            if (showSound) {
+                                if (needsDivider) SettingsRowDivider()
+                                SettingsNavRow(
+                                    leading = { SettingsIconLead(Icons.Rounded.GraphicEq) },
+                                    title = "Sound and quality",
+                                    subtitle = if (activeEffectsCount > 0) {
+                                        "Loudness, equalizer, bass & spatial · $activeEffectsCount on"
+                                    } else {
+                                        "Loudness, equalizer, clarity, spatial & output info"
                                     },
-                                    modifier = Modifier.testTag("lyrics_align_${align.name}"),
+                                    onClick = { onNavigate(SettingsRoute.SOUND_AND_QUALITY) },
+                                    testTag = "hub_sound_row",
+                                )
+                                needsDivider = true
+                            }
+                            if (showPlayback) {
+                                if (needsDivider) SettingsRowDivider()
+                                SettingsNavRow(
+                                    leading = { SettingsIconLead(Icons.Rounded.PlayArrow) },
+                                    title = "Playback",
+                                    subtitle = "Crossfade, fade on pause, smart shuffle, autoplay & videos",
+                                    onClick = { onNavigate(SettingsRoute.PLAYBACK) },
+                                    testTag = "hub_playback_row",
+                                )
+                                needsDivider = true
+                            }
+                            if (showLyrics) {
+                                if (needsDivider) SettingsRowDivider()
+                                SettingsNavRow(
+                                    leading = { SettingsIconLead(Icons.Rounded.Lyrics) },
+                                    title = "Lyrics",
+                                    subtitle = "Synced display, size, alignment, glow, blur & full screen",
+                                    onClick = { onNavigate(SettingsRoute.LYRICS) },
+                                    testTag = "hub_lyrics_row",
                                 )
                             }
                         }
+                    }
+                }
 
-                        // Live Lyrics Preview
-                        val previewAlign = when (settings.lyricsAlignment) {
-                            LyricsAlignment.LEFT -> TextAlign.Start
-                            LyricsAlignment.CENTER -> TextAlign.Center
-                            LyricsAlignment.RIGHT -> TextAlign.End
-                        }
-                        GlassPanel(
-                            shape = RoundedCornerShape(14.dp),
-                            fillColor = glass.pillFill,
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(12.dp),
-                        ) {
-                            Text(
-                                text = "Preview: Music feels lighter in liquid glass",
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontSize = settings.lyricsTextSizeSp.sp,
-                                    lineHeight = (settings.lyricsTextSizeSp + 7f).sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = previewAlign,
-                                modifier = Modifier.fillMaxWidth(),
+                // LOOK AND FEEL
+                if (showAppearance) {
+                    item(key = "hub_look_label") {
+                        SettingsGroupLabel(stringResource(R.string.settings_group_look_and_feel))
+                    }
+                    item(key = "hub_look_card") {
+                        SettingsGroupCard {
+                            SettingsNavRow(
+                                leading = { SettingsIconLead(Icons.Rounded.Palette) },
+                                title = "Appearance",
+                                subtitle = "Theme, pure black, colours, Liquid Glass, smoothness & dock",
+                                onClick = { onNavigate(SettingsRoute.APPEARANCE) },
+                                testTag = "hub_appearance_row",
                             )
                         }
                     }
                 }
 
-                // SECTION: PLAYBACK
-                item(key = "section_playback") {
-                    SettingsSectionCard(
-                        icon = Icons.Rounded.GraphicEq,
-                        title = stringResource(R.string.settings_section_playback),
-                    ) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_autoplay_next),
-                            subtitle = stringResource(R.string.settings_autoplay_next_desc),
-                            checked = settings.autoplayNext,
-                            onCheckedChange = { enabled ->
-                                onUpdateSettings { it.copy(autoplayNext = enabled) }
-                            },
-                            testTag = "switch_autoplay",
-                        )
-
-                        LabeledSliderRow(
-                            label = stringResource(R.string.settings_crossfade),
-                            valueText = if (settings.crossfadeSeconds == 0) "Off" else "${settings.crossfadeSeconds}s",
-                            value = settings.crossfadeSeconds.toFloat(),
-                            valueRange = 0f..12f,
-                            steps = 11,
-                            onValueChange = { v ->
-                                onUpdateSettings { it.copy(crossfadeSeconds = v.roundToInt()) }
-                            },
-                            testTag = "slider_crossfade",
-                        )
-
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_default_shuffle),
-                            subtitle = "Shuffle tracks automatically when starting a list",
-                            checked = settings.defaultShuffle,
-                            onCheckedChange = { enabled ->
-                                onUpdateSettings { it.copy(defaultShuffle = enabled) }
-                            },
-                            testTag = "switch_default_shuffle",
-                        )
-
-                        Text(
-                            text = stringResource(R.string.settings_default_repeat),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            RepeatModeOption.entries.forEach { repeat ->
-                                val label = when (repeat) {
-                                    RepeatModeOption.OFF -> "Off"
-                                    RepeatModeOption.ALL -> "All"
-                                    RepeatModeOption.ONE -> "One"
-                                }
-                                GlassChip(
-                                    label = label,
-                                    selected = settings.defaultRepeat == repeat,
-                                    onClick = {
-                                        onUpdateSettings { it.copy(defaultRepeat = repeat) }
+                // APP
+                if (showAbout || showReset) {
+                    item(key = "hub_app_label") {
+                        SettingsGroupLabel(stringResource(R.string.settings_group_app))
+                    }
+                    item(key = "hub_app_card") {
+                        SettingsGroupCard {
+                            if (showAbout) {
+                                SettingsNavRow(
+                                    leading = { SettingsIconLead(Icons.Rounded.Info) },
+                                    title = stringResource(R.string.settings_about_title),
+                                    subtitle = stringResource(R.string.settings_about_subtitle),
+                                    trailingText = "v${BuildConfig.VERSION_NAME}",
+                                    onClick = onOpenAbout,
+                                    testTag = "settings_about_row",
+                                )
+                            }
+                            if (showAbout && showReset) SettingsRowDivider()
+                            if (showReset) {
+                                SettingsNavRow(
+                                    leading = {
+                                        SettingsIconLead(
+                                            Icons.Rounded.RestartAlt,
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
                                     },
-                                    modifier = Modifier.testTag("default_repeat_${repeat.name}"),
+                                    title = stringResource(R.string.settings_reset_defaults),
+                                    subtitle = "Restore theme, glass, lyrics, sound and playback preferences",
+                                    onClick = { showResetDialog = true },
+                                    testTag = "settings_reset_button",
                                 )
                             }
                         }
                     }
                 }
 
-                // SECTION: MUSIC SOURCES
-                item(key = "section_sources_header") {
-                    Row(
+                item(key = "hub_footer") {
+                    Text(
+                        text = stringResource(
+                            R.string.settings_footer_format,
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp, start = 4.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_section_sources),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp),
-                        )
-                        Button(
-                            onClick = onAddCustomSource,
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("add_source_button"),
-                        ) {
-                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.sources_add),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
-                items(allSources, key = { "source_${it.id}" }) { source ->
-                    SourceRowCard(
-                        source = source,
-                        isDefault = settings.defaultSourceId == source.id,
-                        localTrackCount = localTrackCount,
-                        onToggleEnabled = { enabled -> onToggleSourceEnabled(source, enabled) },
-                        onSetDefault = { onSetDefaultSource(source.id) },
-                        onEdit = { onEditCustomSource(source) },
-                        onDelete = { sourcePendingDelete = source },
-                        onImportLocalFiles = onImportLocalFiles,
-                        onClearLocalFiles = onClearLocalFiles,
+                            .padding(top = 8.dp, bottom = 12.dp),
                     )
-                }
-
-                // Reset to defaults button
-                item(key = "reset_defaults") {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { showResetDialog = true },
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .testTag("reset_defaults_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.RestartAlt,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.settings_reset_defaults),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
         }
+    }
+
+    if (showAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showAccountDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Account & sync") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        UserAvatar(user = currentUser, size = 44.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = currentUser?.displayName?.takeIf { it.isNotBlank() }
+                                    ?: stringResource(R.string.settings_guest_mode),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = currentUser?.email ?: stringResource(R.string.settings_guest_mode_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (!authError.isNullOrBlank()) {
+                        Text(
+                            text = authError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (currentUser != null) {
+                    OutlinedButton(
+                        onClick = {
+                            authError = null
+                            signOutUser(
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onComplete = {
+                                    onSignedOut()
+                                    showAccountDialog = false
+                                },
+                            )
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_sign_out))
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            isSigningIn = true
+                            authError = null
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onAuthSuccess = { user ->
+                                    isSigningIn = false
+                                    authError = null
+                                    onGoogleSignedIn(user)
+                                    showAccountDialog = false
+                                },
+                                onAuthError = { msg ->
+                                    isSigningIn = false
+                                    authError = msg
+                                },
+                                onAuthCancelled = { isSigningIn = false },
+                            )
+                        },
+                        enabled = !isSigningIn,
+                        shape = CircleShape,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        if (isSigningIn) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(stringResource(R.string.onboarding_sign_in_google))
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAccountDialog = false }) {
+                    Text(stringResource(R.string.cd_close))
+                }
+            },
+        )
     }
 
     if (showResetDialog) {
@@ -618,18 +657,13 @@ fun SettingsScreen(
             title = { Text(stringResource(R.string.settings_reset_dialog_title)) },
             text = { Text(stringResource(R.string.settings_reset_dialog_body)) },
             confirmButton = {
-                Button(
+                TextButton(
                     onClick = {
                         onResetDefaults()
                         showResetDialog = false
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
+                    }
                 ) {
-                    Text(stringResource(R.string.action_reset))
+                    Text(stringResource(R.string.action_reset), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -638,334 +672,5 @@ fun SettingsScreen(
                 }
             },
         )
-    }
-
-    sourcePendingDelete?.let { source ->
-        AlertDialog(
-            onDismissRequest = { sourcePendingDelete = null },
-            shape = RoundedCornerShape(28.dp),
-            title = { Text(stringResource(R.string.sources_delete_title)) },
-            text = { Text("${source.name}: ${stringResource(R.string.sources_delete_body)}") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteCustomSource(source.id)
-                        sourcePendingDelete = null
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) {
-                    Text(stringResource(R.string.action_delete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { sourcePendingDelete = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun SettingsSectionCard(
-    icon: ImageVector,
-    title: String,
-    content: @Composable () -> Unit,
-) {
-    val glass = LocalGlassTokens.current
-    GlassPanel(
-        shape = RoundedCornerShape(26.dp),
-        elevated = true,
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(18.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = glass.accentGlow,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            content()
-        }
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    testTag: String,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(testTag),
-        )
-    }
-}
-
-@Composable
-private fun LabeledSliderRow(
-    label: String,
-    valueText: String,
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit,
-    testTag: String,
-    steps: Int = 0,
-) {
-    val glass = LocalGlassTokens.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp),
-            )
-            Text(
-                text = valueText,
-                style = TabularTimestampStyle.copy(fontWeight = FontWeight.SemiBold),
-                color = glass.accentGlow.copy(alpha = 1f),
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            steps = steps,
-            colors = SliderDefaults.colors(
-                thumbColor = glass.accentGlow,
-                activeTrackColor = glass.accentGlow,
-                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(testTag),
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SourceRowCard(
-    source: MusicSourceItem,
-    isDefault: Boolean,
-    localTrackCount: Int,
-    onToggleEnabled: (Boolean) -> Unit,
-    onSetDefault: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onImportLocalFiles: () -> Unit,
-    onClearLocalFiles: () -> Unit,
-) {
-    val glass = LocalGlassTokens.current
-    val icon = when (source.type) {
-        MusicSourceType.AUDIUS -> Icons.Rounded.GraphicEq
-        MusicSourceType.LOCAL -> Icons.Rounded.FolderOpen
-        MusicSourceType.DIRECT_AUDIO -> Icons.Rounded.Link
-        MusicSourceType.RADIO_STREAM -> Icons.Rounded.Radio
-        MusicSourceType.JSON_PLAYLIST -> Icons.Rounded.ViewList
-    }
-    val subtitle = when (source.type) {
-        MusicSourceType.AUDIUS -> "Built-in · Public Audius catalog"
-        MusicSourceType.LOCAL -> "Built-in · $localTrackCount imported ${if (localTrackCount == 1) "file" else "files"}"
-        else -> "${source.type.label} · ${source.url}"
-    }
-
-    GlassPanel(
-        shape = RoundedCornerShape(22.dp),
-        elevated = true,
-        fillColor = if (isDefault) glass.activePillFill else glass.baseFill,
-        borderWidth = if (isDefault) 1.2.dp else 0.8.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("source_card_${source.id}"),
-        contentPadding = PaddingValues(14.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlassPanel(
-                    shape = CircleShape,
-                    fillColor = glass.pillFill,
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = glass.accentGlow,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .align(Alignment.Center),
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = source.name,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (isDefault) {
-                            Box(
-                                modifier = Modifier
-                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.sources_default_badge),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Switch(
-                    checked = source.isEnabled,
-                    onCheckedChange = onToggleEnabled,
-                    modifier = Modifier.testTag("source_switch_${source.id}"),
-                )
-            }
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                TextButton(
-                    onClick = onSetDefault,
-                    enabled = !isDefault && source.isEnabled,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isDefault) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (isDefault) {
-                            stringResource(R.string.sources_default_badge)
-                        } else {
-                            stringResource(R.string.sources_set_default)
-                        },
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                if (source.type == MusicSourceType.LOCAL) {
-                    TextButton(
-                        onClick = onImportLocalFiles,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("import_local_button"),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.sources_import_local),
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (localTrackCount > 0) {
-                        IconButton(onClick = onClearLocalFiles) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = stringResource(R.string.sources_clear_local),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else if (!source.isBuiltIn) {
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier.testTag("edit_source_${source.id}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = stringResource(R.string.sources_edit),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.testTag("delete_source_${source.id}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = stringResource(R.string.action_delete),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
     }
 }

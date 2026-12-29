@@ -1,6 +1,6 @@
 {
-  "name": "Kira Music",
-  "description": "Liquid glass music player streaming Audius tracks with synced LRCLIB lyrics and dynamic album-art colors.",
+  "name": "KiraTune",
+  "description": "Liquid glass music player streaming Audius tracks and YouTube music videos with synced LRCLIB lyrics, Radio mixes, and dynamic album-art colors. Created by ALI x Kira.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

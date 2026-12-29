@@ -26,12 +26,33 @@ object PlaybackFormatBridge {
     private val _crossfadeSeconds = MutableStateFlow(0)
     val crossfadeSeconds: StateFlow<Int> = _crossfadeSeconds.asStateFlow()
 
+    private val _fadeOnPauseAndSkip = MutableStateFlow(true)
+    val fadeOnPauseAndSkip: StateFlow<Boolean> = _fadeOnPauseAndSkip.asStateFlow()
+
+    private val _pauseAtZeroVolume = MutableStateFlow(false)
+    val pauseAtZeroVolume: StateFlow<Boolean> = _pauseAtZeroVolume.asStateFlow()
+
+    private val _stopOnTaskRemoved = MutableStateFlow(false)
+    val stopOnTaskRemoved: StateFlow<Boolean> = _stopOnTaskRemoved.asStateFlow()
+
     fun setAutoplayNext(enabled: Boolean) {
         _autoplayNext.value = enabled
     }
 
     fun setCrossfadeSeconds(seconds: Int) {
         _crossfadeSeconds.value = seconds.coerceIn(0, 12)
+    }
+
+    fun setFadeOnPauseAndSkip(enabled: Boolean) {
+        _fadeOnPauseAndSkip.value = enabled
+    }
+
+    fun setPauseAtZeroVolume(enabled: Boolean) {
+        _pauseAtZeroVolume.value = enabled
+    }
+
+    fun setStopOnTaskRemoved(enabled: Boolean) {
+        _stopOnTaskRemoved.value = enabled
     }
 
     fun update(formatInfo: AudioFormatInfo) {

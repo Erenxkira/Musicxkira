@@ -39,6 +39,6 @@ interface LrcLibApi {
 
     companion object {
         const val BASE_URL = "https://lrclib.net/"
-        const val USER_AGENT = "KiraMusic/1.0.0 (Android; https://kira-music.app)"
+        const val USER_AGENT = "KiraTune/1.0 (Android; https://github.com/Erenxkira/Musicxkira)"
     }
 }

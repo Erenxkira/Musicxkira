@@ -9,6 +9,9 @@ import com.example.data.api.AudiusApi
 import com.example.data.api.CustomSourceService
 import com.example.data.api.LrcLibApi
 import com.example.data.api.LrcParser
+import com.example.data.api.YouTubeApi
+import com.example.data.api.YouTubeApiParser
+import com.example.data.api.YouTubeVideoItemDto
 import com.example.data.local.CustomSourceEntity
 import com.example.data.local.FavoriteTrackEntity
 import com.example.data.local.LibraryDao
@@ -16,6 +19,8 @@ import com.example.data.local.LocalTrackEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistTrackCrossRef
 import com.example.data.local.SavedTrackEntity
+import com.example.data.model.AppSettings
+import com.example.data.model.ArtistItem
 import com.example.data.model.LyricsState
 import com.example.data.model.MusicSourceItem
 import com.example.data.model.MusicSourceType
@@ -23,6 +28,7 @@ import com.example.data.model.PlaylistSummary
 import com.example.data.model.SourceTestResult
 import com.example.data.model.Track
 import com.example.data.model.TrendingTimeframe
+import com.example.data.model.YOUTUBE_VIDEO_ID_REGEX
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -55,6 +61,38 @@ class MusicRepository(private val audiusApi: AudiusApi) {
         runCatching {
             val response = audiusApi.searchTracks(query = trimmed, limit = 35)
             response.data.orEmpty().mapNotNull { it.toDomain() }
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    suspend fun getPopularArtists(): Result<List<ArtistItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trending = audiusApi.getTrendingTracks(
+                genre = null,
+                time = "allTime",
+                limit = 50,
+            )
+            val seen = LinkedHashMap<String, ArtistItem>()
+            trending.data.orEmpty().forEach { dto ->
+                val trackArt = dto.artwork?.size480?.takeIf { it.isNotBlank() }
+                    ?: dto.artwork?.size1000?.takeIf { it.isNotBlank() }
+                    ?: dto.artwork?.size150?.takeIf { it.isNotBlank() }
+                val artist = dto.user?.toArtistItem(fallbackPhotoUrl = trackArt) ?: return@forEach
+                if (!seen.containsKey(artist.id)) {
+                    seen[artist.id] = artist
+                }
+            }
+            seen.values.toList()
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    suspend fun searchArtists(query: String): Result<List<ArtistItem>> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
+        runCatching {
+            val response = audiusApi.searchUsers(query = trimmed, limit = 24)
+            response.data.orEmpty()
+                .mapNotNull { it.toArtistItem() }
+                .distinctBy { it.id }
         }.onFailure { if (it is CancellationException) throw it }
     }
 }
@@ -390,5 +428,192 @@ class LibraryRepository(private val dao: LibraryDao) {
 
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
         dao.deletePlaylistTrack(playlistId, trackId)
+    }
+}
+
+class YouTubeRepository(private val youtubeApi: YouTubeApi) {
+    suspend fun getTrendingMusicVideos(apiKey: String): Result<List<Track>> =
+        withContext(Dispatchers.IO) {
+            val cleanKey = apiKey.trim()
+            if (cleanKey.isEmpty()) {
+                return@withContext Result.failure(
+                    IllegalStateException(
+                        "Add your YouTube Data API v3 key in Settings → Music Sources to use YouTube."
+                    )
+                )
+            }
+            try {
+                val resp = youtubeApi.getPopularMusicVideos(apiKey = cleanKey)
+                if (!resp.isSuccessful) {
+                    val errorMsg = YouTubeApiParser.parseHttpError(
+                        resp.code(),
+                        runCatching { resp.errorBody()?.string() }.getOrNull(),
+                    )
+                    return@withContext Result.failure(IllegalStateException(errorMsg))
+                }
+                val tracks = resp.body()?.items.orEmpty()
+                    .filter { it.status?.embeddable != false }
+                    .mapNotNull { it.toDomainTrack() }
+                Result.success(tracks)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(
+                    IllegalStateException(
+                        e.localizedMessage ?: "Network error while loading YouTube music videos."
+                    )
+                )
+            }
+        }
+
+    suspend fun searchMusicVideos(apiKey: String, query: String): Result<List<Track>> =
+        withContext(Dispatchers.IO) {
+            val cleanKey = apiKey.trim()
+            if (cleanKey.isEmpty()) {
+                return@withContext Result.failure(
+                    IllegalStateException(
+                        "Add your YouTube Data API v3 key in Settings → Music Sources to search YouTube."
+                    )
+                )
+            }
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
+            try {
+                val searchResp = youtubeApi.searchMusicVideos(
+                    query = trimmed,
+                    apiKey = cleanKey,
+                )
+                if (!searchResp.isSuccessful) {
+                    val errorMsg = YouTubeApiParser.parseHttpError(
+                        searchResp.code(),
+                        runCatching { searchResp.errorBody()?.string() }.getOrNull(),
+                    )
+                    return@withContext Result.failure(IllegalStateException(errorMsg))
+                }
+
+                val searchItems = searchResp.body()?.items.orEmpty()
+                val videoIds = searchItems
+                    .mapNotNull { it.id?.videoId }
+                    .filter { YOUTUBE_VIDEO_ID_REGEX.matches(it) }
+                    .distinct()
+
+                if (videoIds.isEmpty()) {
+                    return@withContext Result.success(emptyList())
+                }
+
+                // Fetch video details to get exact durations and confirm embeddability (1 quota unit)
+                val detailsResp = runCatching {
+                    youtubeApi.getVideosByIds(
+                        ids = videoIds.joinToString(","),
+                        apiKey = cleanKey,
+                    )
+                }.getOrNull()
+
+                if (detailsResp != null && detailsResp.isSuccessful) {
+                    val detailsMap = detailsResp.body()?.items.orEmpty()
+                        .filter { it.status?.embeddable == true }
+                        .associateBy { it.id.orEmpty() }
+                    val ordered = videoIds.mapNotNull { id ->
+                        detailsMap[id]?.toDomainTrack()
+                    }
+                    return@withContext Result.success(ordered)
+                }
+
+                // Fallback to search snippet items (already filtered with videoEmbeddable=true)
+                val fallback = searchItems.mapNotNull { item ->
+                    val vid = item.id?.videoId?.takeIf { YOUTUBE_VIDEO_ID_REGEX.matches(it) }
+                        ?: return@mapNotNull null
+                    val snippet = item.snippet ?: return@mapNotNull null
+                    val title = YouTubeApiParser.decodeHtmlEntities(snippet.title.orEmpty()).ifBlank { "Untitled" }
+                    val artist = YouTubeApiParser.decodeHtmlEntities(snippet.channelTitle.orEmpty()).ifBlank { "YouTube" }
+                    val thumbs = snippet.thumbnails
+                    val largeArt = thumbs?.maxres?.url ?: thumbs?.standard?.url ?: thumbs?.high?.url ?: thumbs?.medium?.url ?: thumbs?.default?.url
+                    val smallArt = thumbs?.medium?.url ?: thumbs?.high?.url ?: thumbs?.default?.url
+                    Track(
+                        id = "yt_$vid",
+                        title = title,
+                        artist = artist,
+                        artistHandle = artist,
+                        artworkUrl = largeArt,
+                        artworkSmallUrl = smallArt,
+                        genre = "Music Video",
+                        durationSeconds = 0,
+                        releaseDate = snippet.publishedAt,
+                        sourceId = AppSettings.BUILTIN_YOUTUBE_ID,
+                        sourceName = "YouTube",
+                        sourceType = MusicSourceType.YOUTUBE,
+                        streamUrlOverride = "https://www.youtube.com/watch?v=$vid",
+                    )
+                }
+                Result.success(fallback)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(
+                    IllegalStateException(
+                        e.localizedMessage ?: "Network error while searching YouTube music videos."
+                    )
+                )
+            }
+        }
+
+    suspend fun testApiKey(apiKey: String): SourceTestResult = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty()) {
+            return@withContext SourceTestResult.Failure(
+                "Paste your YouTube Data API v3 key before testing."
+            )
+        }
+        try {
+            val resp = youtubeApi.getPopularMusicVideos(maxResults = 1, apiKey = cleanKey)
+            if (!resp.isSuccessful) {
+                val msg = YouTubeApiParser.parseHttpError(
+                    resp.code(),
+                    runCatching { resp.errorBody()?.string() }.getOrNull(),
+                )
+                return@withContext SourceTestResult.Failure(msg)
+            }
+            val count = resp.body()?.items.orEmpty().size
+            SourceTestResult.Success(
+                summary = if (count > 0) {
+                    "Key works — YouTube Music videos ready"
+                } else {
+                    "Key accepted by YouTube Data API v3"
+                },
+                trackCount = count,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SourceTestResult.Failure(
+                e.localizedMessage ?: "Network error while validating YouTube API key."
+            )
+        }
+    }
+
+    private fun YouTubeVideoItemDto.toDomainTrack(): Track? {
+        val vid = id?.takeIf { YOUTUBE_VIDEO_ID_REGEX.matches(it) } ?: return null
+        val snippet = snippet ?: return null
+        val title = YouTubeApiParser.decodeHtmlEntities(snippet.title.orEmpty()).ifBlank { "Untitled" }
+        val artist = YouTubeApiParser.decodeHtmlEntities(snippet.channelTitle.orEmpty()).ifBlank { "YouTube" }
+        val thumbs = snippet.thumbnails
+        val largeArt = thumbs?.maxres?.url ?: thumbs?.standard?.url ?: thumbs?.high?.url ?: thumbs?.medium?.url ?: thumbs?.default?.url
+        val smallArt = thumbs?.medium?.url ?: thumbs?.high?.url ?: thumbs?.default?.url
+        val durationSec = YouTubeApiParser.parseIsoDurationSeconds(contentDetails?.duration)
+        return Track(
+            id = "yt_$vid",
+            title = title,
+            artist = artist,
+            artistHandle = artist,
+            artworkUrl = largeArt,
+            artworkSmallUrl = smallArt,
+            genre = "Music Video",
+            durationSeconds = durationSec,
+            releaseDate = snippet.publishedAt,
+            sourceId = AppSettings.BUILTIN_YOUTUBE_ID,
+            sourceName = "YouTube",
+            sourceType = MusicSourceType.YOUTUBE,
+            streamUrlOverride = "https://www.youtube.com/watch?v=$vid",
+        )
     }
 }

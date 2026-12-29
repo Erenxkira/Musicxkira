@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -26,16 +30,22 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +55,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +74,9 @@ import com.example.ui.components.GlassEmptyOrErrorState
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.TrackArtworkImage
 import com.example.ui.components.TrackRowCard
+import com.example.ui.components.UserAvatar
 import com.example.ui.theme.LocalGlassTokens
+import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.Flow
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -81,6 +97,12 @@ fun LibraryScreen(
     onRequestRenamePlaylist: (PlaylistSummary) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
     onOpenSettings: () -> Unit,
+    recentlyPlayed: List<Track> = emptyList(),
+    localTrackCount: Int = 0,
+    favoriteArtistsCount: Int = 0,
+    currentUser: FirebaseUser? = null,
+    onOpenAccount: () -> Unit = onOpenSettings,
+    onEditFavoriteArtists: () -> Unit = onOpenSettings,
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -122,93 +144,220 @@ fun LibraryScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp)
+            .testTag("library_screen"),
     ) {
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+        // Top segmented Library | Playlists pill + right actions pill (Screenshot 6)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = stringResource(R.string.library_title),
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Surface(
+                shape = CircleShape,
+                color = glass.pillFill,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 12.dp),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassPanel(
-                    shape = CircleShape,
-                    elevated = true,
-                    modifier = Modifier.size(48.dp),
+                    .height(50.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = stringResource(R.string.cd_settings),
-                            tint = glass.accentGlow,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    SegmentedHeaderPill(
+                        label = stringResource(R.string.library_tab_library),
+                        icon = Icons.Rounded.LibraryMusic,
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("library_tab_favorites"),
+                    )
+                    SegmentedHeaderPill(
+                        label = stringResource(R.string.library_tab_playlists),
+                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("library_tab_playlists"),
+                    )
                 }
-                GlassPanel(
-                    shape = CircleShape,
-                    elevated = true,
-                    modifier = Modifier.size(48.dp),
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = glass.pillFill,
+                tonalElevation = 2.dp,
+                modifier = Modifier.height(50.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 2.dp),
                 ) {
                     IconButton(
                         onClick = onRequestCreatePlaylist,
                         modifier = Modifier
-                            .fillMaxSize()
+                            .size(48.dp)
                             .testTag("create_playlist_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = stringResource(R.string.cd_create_playlist),
-                            tint = glass.accentGlow,
-                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp),
                         )
+                    }
+                    IconButton(
+                        onClick = onOpenAccount,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("library_account_button"),
+                    ) {
+                        UserAvatar(user = currentUser, size = 34.dp)
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            GlassChip(
-                label = "${stringResource(R.string.library_tab_favorites)} (${favorites.size})",
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                modifier = Modifier.testTag("library_tab_favorites"),
-            )
-            GlassChip(
-                label = "${stringResource(R.string.library_tab_playlists)} (${playlists.size})",
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                modifier = Modifier.testTag("library_tab_playlists"),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (selectedTab == 0) {
+                // 2-column NepTune-style quick-access tile grid (Screenshot 6)
+                item(key = "library_tiles") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            LibraryQuickTile(
+                                title = stringResource(R.string.library_liked_music),
+                                subtitle = stringResource(R.string.library_songs_count, favorites.size),
+                                icon = Icons.Rounded.Favorite,
+                                iconBrush = Brush.linearGradient(
+                                    listOf(Color(0xFFEC4899), Color(0xFFA855F7))
+                                ),
+                                iconTint = Color.White,
+                                onClick = {
+                                    if (favorites.isNotEmpty()) {
+                                        onPlayTracks(favorites, 0, false)
+                                    }
+                                },
+                                previewThumbs = favorites.take(3).mapNotNull { it.artworkSmallUrl },
+                                isFeatured = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            LibraryQuickTile(
+                                title = stringResource(R.string.library_local_files),
+                                subtitle = stringResource(R.string.library_songs_count, localTrackCount),
+                                icon = Icons.Rounded.FolderOpen,
+                                iconBrush = Brush.linearGradient(
+                                    listOf(Color(0xFF475569), Color(0xFF64748B))
+                                ),
+                                iconTint = Color.White,
+                                onClick = onOpenSettings,
+                                isFeatured = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            LibraryCompactTile(
+                                title = stringResource(R.string.library_replay),
+                                subtitle = if (recentlyPlayed.isNotEmpty()) {
+                                    stringResource(R.string.library_songs_count, recentlyPlayed.size)
+                                } else {
+                                    stringResource(R.string.library_replay_subtitle)
+                                },
+                                icon = Icons.Rounded.History,
+                                onClick = {
+                                    if (recentlyPlayed.isNotEmpty()) {
+                                        onPlayTracks(recentlyPlayed, 0, false)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            LibraryCompactTile(
+                                title = stringResource(R.string.library_favourite_artists),
+                                subtitle = stringResource(R.string.library_artists_count, favoriteArtistsCount),
+                                icon = Icons.Rounded.Star,
+                                onClick = onEditFavoriteArtists,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+
+                        LibraryCompactTile(
+                            title = stringResource(R.string.library_music_sources),
+                            subtitle = stringResource(R.string.library_music_sources_subtitle),
+                            icon = Icons.Rounded.Radio,
+                            onClick = onOpenSettings,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                // Recently played horizontal row (Screenshot 6)
+                if (recentlyPlayed.isNotEmpty()) {
+                    item(key = "library_recently_played") {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(top = 6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.library_recently_played),
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                itemsIndexed(
+                                    items = recentlyPlayed.take(12),
+                                    key = { _, item -> "lib_recent_${item.id}" },
+                                ) { idx, track ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(126.dp)
+                                            .clickable { onPlayTracks(recentlyPlayed, idx, false) },
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        TrackArtworkImage(
+                                            artworkUrl = track.artworkSmallUrl ?: track.artworkUrl,
+                                            contentDescription = track.title,
+                                            shape = RoundedCornerShape(16.dp),
+                                            modifier = Modifier.size(126.dp),
+                                        )
+                                        Text(
+                                            text = track.title,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = track.artist,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Liked tracks list
                 if (favorites.isEmpty()) {
                     item(key = "fav_empty") {
                         GlassEmptyOrErrorState(
@@ -219,10 +368,28 @@ fun LibraryScreen(
                     }
                 } else {
                     item(key = "fav_actions") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.library_liked_music),
+                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "${favorites.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(bottom = 4.dp),
                         ) {
                             Button(
                                 onClick = { onPlayTracks(favorites, 0, false) },
@@ -235,12 +402,7 @@ fun LibraryScreen(
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = stringResource(R.string.action_play_all),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Text(stringResource(R.string.action_play_all), maxLines = 1)
                             }
                             GlassChip(
                                 label = stringResource(R.string.action_shuffle_all),
@@ -285,6 +447,175 @@ fun LibraryScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentedHeaderPill(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent
+    val fg = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = modifier
+            .height(42.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = fg,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LibraryQuickTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    iconBrush: Brush,
+    iconTint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    previewThumbs: List<String> = emptyList(),
+    isFeatured: Boolean = true,
+) {
+    GlassPanel(
+        shape = RoundedCornerShape(22.dp),
+        elevated = isFeatured,
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 108.dp),
+        contentPadding = PaddingValues(14.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(iconBrush),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                if (previewThumbs.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                        previewThumbs.take(3).forEach { url ->
+                            TrackArtworkImage(
+                                artworkUrl = url,
+                                contentDescription = null,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryCompactTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val glass = LocalGlassTokens.current
+    GlassPanel(
+        shape = RoundedCornerShape(20.dp),
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 66.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(glass.activePillFill),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

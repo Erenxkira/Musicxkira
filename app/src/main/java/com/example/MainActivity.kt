@@ -45,9 +45,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -84,23 +86,36 @@ import com.example.data.model.ThemePreference
 import com.example.data.model.Track
 import com.example.ui.AppDestination
 import com.example.ui.KiraViewModel
+import com.example.ui.components.AccountSheet
 import com.example.ui.components.AddOrEditSourceSheet
 import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.FrostedBarSurface
 import com.example.ui.components.GlassPanel
+import com.example.playback.PlaybackUiState
 import com.example.ui.components.LiquidAmbientBackground
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.PlaylistEditorDialog
+import com.example.ui.components.YouTubePlayerController
+import com.example.ui.screens.AboutScreen
+import com.example.ui.screens.EditFavoriteArtistsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NowPlayingSheet
+import com.example.ui.screens.OnboardingFlow
+import com.example.ui.screens.RadioScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.ui.graphics.Brush
+import com.example.data.model.PageTransition
 import com.example.ui.theme.AlbumPaletteExtractor
 import com.example.ui.theme.AmbientPalette
 import com.example.ui.theme.KiraMusicTheme
 import com.example.ui.theme.LocalAnimationMode
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.rememberKiraHaptics
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -120,6 +135,7 @@ class MainActivity : ComponentActivity() {
 private fun KiraMusicApp(viewModel: KiraViewModel) {
     val context = LocalContext.current
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val youtubeState by viewModel.youtubeState.collectAsStateWithLifecycle()
     val homeState by viewModel.homeState.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
@@ -128,8 +144,33 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val allSources by viewModel.allSources.collectAsStateWithLifecycle()
+    val effectsStatus by viewModel.effectsStatus.collectAsStateWithLifecycle()
     val localTracks by viewModel.localTracks.collectAsStateWithLifecycle()
     val sourceTestResult by viewModel.sourceTestResult.collectAsStateWithLifecycle()
+    val youtubeKeyTestResult by viewModel.youtubeKeyTestResult.collectAsStateWithLifecycle()
+    val onboardingState by viewModel.onboardingState.collectAsStateWithLifecycle()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
+    val youtubeController = remember { YouTubePlayerController() }
+    var tipDismissedVersion by rememberSaveable { mutableIntStateOf(-1) }
+
+    val isYouTubeMode = youtubeState.currentTrack != null
+    val displayPlaybackState = remember(playbackState, youtubeState, isYouTubeMode) {
+        if (isYouTubeMode) {
+            PlaybackUiState(
+                currentTrack = youtubeState.currentTrack,
+                queue = youtubeState.queue,
+                currentIndex = youtubeState.currentIndex,
+                isPlaying = youtubeState.isPlaying,
+                isBuffering = youtubeState.isBuffering,
+                positionMs = youtubeState.positionMs,
+                durationMs = youtubeState.durationMs,
+                errorMessage = youtubeState.errorMessage,
+            )
+        } else {
+            playbackState
+        }
+    }
 
     val systemDark = isSystemInDarkTheme()
     val isDark = when (settings.themePreference) {
@@ -142,8 +183,8 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
         mutableStateOf(if (isDark) AmbientPalette.DefaultDark else AmbientPalette.DefaultLight)
     }
 
-    val artForPalette = playbackState.currentTrack?.artworkSmallUrl
-        ?: playbackState.currentTrack?.artworkUrl
+    val artForPalette = displayPlaybackState.currentTrack?.artworkSmallUrl
+        ?: displayPlaybackState.currentTrack?.artworkUrl
 
     LaunchedEffect(artForPalette, isDark) {
         ambientPalette = AlbumPaletteExtractor.extract(
@@ -185,14 +226,17 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.HOME) }
     var isNowPlayingExpanded by rememberSaveable { mutableStateOf(false) }
     var isSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    var isAboutOpen by rememberSaveable { mutableStateOf(false) }
+    var isAccountSheetOpen by remember { mutableStateOf(false) }
+    var isEditingArtists by rememberSaveable { mutableStateOf(false) }
     var trackForPlaylistSheet by remember { mutableStateOf<Track?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var playlistToRename by remember { mutableStateOf<PlaylistSummary?>(null) }
     var showAddSourceSheet by remember { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<MusicSourceItem?>(null) }
 
-    LaunchedEffect(playbackState.currentTrack) {
-        if (playbackState.currentTrack == null) {
+    LaunchedEffect(displayPlaybackState.currentTrack) {
+        if (displayPlaybackState.currentTrack == null) {
             isNowPlayingExpanded = false
         }
     }
@@ -203,12 +247,32 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
     ) {
         val animMode = LocalAnimationMode.current
         val glass = LocalGlassTokens.current
+        val haptic = rememberKiraHaptics()
+
+        if (!onboardingState.isSettingsLoaded) {
+            LiquidAmbientBackground(modifier = Modifier.fillMaxSize()) {}
+            return@KiraMusicTheme
+        }
+
+        if (!onboardingState.onboardingCompleted) {
+            OnboardingFlow(
+                state = onboardingState,
+                onGoogleSignedIn = { user, fromOnboarding, onNeedsArtistsStep ->
+                    viewModel.onGoogleSignedIn(user, fromOnboarding, onNeedsArtistsStep)
+                },
+                onArtistSearchChange = viewModel::onArtistSearchChange,
+                onRetryLoadArtists = viewModel::loadPopularArtists,
+                onFinishWithArtists = viewModel::completeOnboarding,
+                onSkipArtists = viewModel::skipArtistSelection,
+            )
+            return@KiraMusicTheme
+        }
 
         Box(modifier = Modifier.fillMaxSize()) {
             LiquidAmbientBackground(modifier = Modifier.fillMaxSize()) {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val useRail = maxWidth >= 700.dp
-                    val hasMiniPlayer = playbackState.currentTrack != null
+                    val hasMiniPlayer = displayPlaybackState.currentTrack != null
                     val density = LocalDensity.current
                     val navInsetBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     var bottomDockHeightPx by remember { mutableIntStateOf(0) }
@@ -252,6 +316,28 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                                         label = { Text(stringResource(tab.labelRes)) },
                                     )
                                 }
+                                NavigationRailItem(
+                                    selected = currentDestination == AppDestination.SEARCH,
+                                    onClick = { currentDestination = AppDestination.SEARCH },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (currentDestination == AppDestination.SEARCH) Icons.Rounded.Search else Icons.Outlined.Search,
+                                            contentDescription = stringResource(R.string.nav_search),
+                                        )
+                                    },
+                                    label = { Text(stringResource(R.string.nav_search)) },
+                                )
+                                NavigationRailItem(
+                                    selected = currentDestination == AppDestination.SEARCH,
+                                    onClick = { currentDestination = AppDestination.SEARCH },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (currentDestination == AppDestination.SEARCH) Icons.Rounded.Search else Icons.Outlined.Search,
+                                            contentDescription = stringResource(R.string.nav_search),
+                                        )
+                                    },
+                                    label = { Text(stringResource(R.string.nav_search)) },
+                                )
                             }
                         }
 
@@ -270,31 +356,70 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                                 when (currentDestination) {
                                     AppDestination.HOME -> HomeScreen(
                                         state = homeState,
-                                        currentTrackId = playbackState.currentTrack?.id,
-                                        isPlaying = playbackState.isPlaying,
+                                        currentTrackId = displayPlaybackState.currentTrack?.id,
+                                        isPlaying = displayPlaybackState.isPlaying,
                                         favoriteIds = favoriteIds,
                                         bottomPadding = contentBottomPadding,
                                         onSelectGenre = viewModel::selectGenre,
                                         onSelectTimeframe = viewModel::selectTimeframe,
                                         onRetry = viewModel::loadTrending,
                                         onPlayTracks = { tracks, idx, shuffle ->
-                                            viewModel.playbackManager.playTracks(tracks, idx, shuffle)
+                                            viewModel.playTracksWithRouting(
+                                                tracks = tracks,
+                                                startIndex = idx,
+                                                shuffle = shuffle,
+                                                onOpenVideoScreen = { isNowPlayingExpanded = true },
+                                            )
                                         },
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onAddToPlaylist = { trackForPlaylistSheet = it },
                                         onOpenSettings = { isSettingsOpen = true },
+                                        recentlyPlayed = recentlyPlayed,
+                                        favorites = favorites,
+                                        currentUser = currentUser,
+                                        onOpenAccount = { isAccountSheetOpen = true },
+                                        onEditFavoriteArtists = {
+                                            viewModel.onArtistSearchChange("")
+                                            if (onboardingState.artistsCatalog.isEmpty()) {
+                                                viewModel.loadPopularArtists()
+                                            }
+                                            isEditingArtists = true
+                                        },
+                                        onOpenRadio = { currentDestination = AppDestination.RADIO },
+                                    )
+
+                                    AppDestination.RADIO -> RadioScreen(
+                                        homeState = homeState,
+                                        favorites = favorites,
+                                        recentlyPlayed = recentlyPlayed,
+                                        currentUser = currentUser,
+                                        bottomPadding = contentBottomPadding,
+                                        onPlayTracks = { tracks, idx, shuffle ->
+                                            viewModel.playTracksWithRouting(
+                                                tracks = tracks,
+                                                startIndex = idx,
+                                                shuffle = shuffle,
+                                                onOpenVideoScreen = { isNowPlayingExpanded = true },
+                                            )
+                                        },
+                                        onOpenAccount = { isAccountSheetOpen = true },
                                     )
 
                                     AppDestination.SEARCH -> SearchScreen(
                                         state = searchState,
-                                        currentTrackId = playbackState.currentTrack?.id,
-                                        isPlaying = playbackState.isPlaying,
+                                        currentTrackId = displayPlaybackState.currentTrack?.id,
+                                        isPlaying = displayPlaybackState.isPlaying,
                                         favoriteIds = favoriteIds,
                                         bottomPadding = contentBottomPadding,
                                         onQueryChange = viewModel::onSearchQueryChange,
                                         onSubmitQuery = viewModel::submitSearch,
                                         onPlayTracks = { tracks, idx ->
-                                            viewModel.playbackManager.playTracks(tracks, idx, null)
+                                            viewModel.playTracksWithRouting(
+                                                tracks = tracks,
+                                                startIndex = idx,
+                                                shuffle = null,
+                                                onOpenVideoScreen = { isNowPlayingExpanded = true },
+                                            )
                                         },
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onAddToPlaylist = { trackForPlaylistSheet = it },
@@ -304,13 +429,18 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                                     AppDestination.LIBRARY -> LibraryScreen(
                                         favorites = favorites,
                                         playlists = playlists,
-                                        currentTrackId = playbackState.currentTrack?.id,
-                                        isPlaying = playbackState.isPlaying,
+                                        currentTrackId = displayPlaybackState.currentTrack?.id,
+                                        isPlaying = displayPlaybackState.isPlaying,
                                         favoriteIds = favoriteIds,
                                         bottomPadding = contentBottomPadding,
                                         observeTracksForPlaylist = viewModel::observeTracksForPlaylist,
                                         onPlayTracks = { tracks, idx, shuffle ->
-                                            viewModel.playbackManager.playTracks(tracks, idx, shuffle)
+                                            viewModel.playTracksWithRouting(
+                                                tracks = tracks,
+                                                startIndex = idx,
+                                                shuffle = shuffle,
+                                                onOpenVideoScreen = { isNowPlayingExpanded = true },
+                                            )
                                         },
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onAddToPlaylist = { trackForPlaylistSheet = it },
@@ -319,6 +449,18 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                                         onRequestRenamePlaylist = { playlistToRename = it },
                                         onDeletePlaylist = viewModel::deletePlaylist,
                                         onOpenSettings = { isSettingsOpen = true },
+                                        recentlyPlayed = recentlyPlayed,
+                                        localTrackCount = localTracks.size,
+                                        favoriteArtistsCount = onboardingState.favoriteArtists.size,
+                                        currentUser = currentUser,
+                                        onOpenAccount = { isAccountSheetOpen = true },
+                                        onEditFavoriteArtists = {
+                                            viewModel.onArtistSearchChange("")
+                                            if (onboardingState.artistsCatalog.isEmpty()) {
+                                                viewModel.loadPopularArtists()
+                                            }
+                                            isEditingArtists = true
+                                        },
                                     )
                                 }
                             }
@@ -332,7 +474,7 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                             .fillMaxWidth()
                             .widthIn(max = 560.dp)
                             .onSizeChanged { size ->
-                                if (!isSettingsOpen && !isNowPlayingExpanded) {
+                                if (!isSettingsOpen && !isAboutOpen && !isNowPlayingExpanded) {
                                     bottomDockHeightPx = size.height
                                 }
                             }
@@ -341,8 +483,52 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        // Subtle dismissible tip pill above the bottom dock when "Show tips" is enabled
+                        if (settings.showTips &&
+                            tipDismissedVersion != settings.tipsResetVersion &&
+                            !isSettingsOpen && !isAboutOpen && !isNowPlayingExpanded &&
+                            currentDestination == AppDestination.HOME
+                        ) {
+                            GlassPanel(
+                                shape = CircleShape,
+                                elevated = true,
+                                contentPadding = PaddingValues(start = 14.dp, end = 4.dp, top = 0.dp, bottom = 0.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lightbulb,
+                                        contentDescription = null,
+                                        tint = glass.accentGlow.copy(alpha = 1f),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = "Tip: Open Settings to tune Equalizer, Glass & Lyrics",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    androidx.compose.material3.IconButton(
+                                        onClick = { tipDismissedVersion = settings.tipsResetVersion },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Dismiss tip",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         AnimatedVisibility(
-                            visible = playbackState.currentTrack != null && !isNowPlayingExpanded && !isSettingsOpen,
+                            visible = displayPlaybackState.currentTrack != null && !isNowPlayingExpanded && !isSettingsOpen && !isAboutOpen,
                             enter = when (animMode) {
                                 AnimationMode.OFF -> fadeIn(tween(0))
                                 AnimationMode.REDUCED -> fadeIn(tween(120))
@@ -357,40 +543,134 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                             },
                         ) {
                             MiniPlayerBar(
-                                playbackState = playbackState,
+                                playbackState = displayPlaybackState,
                                 onExpand = { isNowPlayingExpanded = true },
-                                onTogglePlayPause = viewModel.playbackManager::togglePlayPause,
-                                onNext = viewModel.playbackManager::next,
+                                onTogglePlayPause = {
+                                    if (isYouTubeMode) {
+                                        isNowPlayingExpanded = true
+                                    } else {
+                                        viewModel.playbackManager.togglePlayPause()
+                                    }
+                                },
+                                onNext = {
+                                    if (isYouTubeMode) {
+                                        viewModel.playYouTubeNext()
+                                        isNowPlayingExpanded = true
+                                    } else {
+                                        viewModel.playbackManager.next()
+                                    }
+                                },
                             )
                         }
 
-                        if (!useRail && !isSettingsOpen) {
+                        if (!useRail && !isSettingsOpen && !isAboutOpen && !settings.dockSlidesAway) {
                             LiquidGlassNavBar(
                                 currentDestination = currentDestination,
-                                onSelect = { currentDestination = it },
+                                onSelect = {
+                                    haptic()
+                                    currentDestination = it
+                                },
                             )
+                        } else if (!useRail && !isSettingsOpen && !isAboutOpen && settings.dockSlidesAway) {
+                            FrostedBarSurface(
+                                shape = CircleShape,
+                                borderWidth = 1.dp,
+                                tintStrength = 0.08f,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    NavTab.entries.forEach { tab ->
+                                        val selected = currentDestination == tab.destination
+                                        androidx.compose.material3.IconButton(
+                                            onClick = {
+                                                haptic()
+                                                currentDestination = tab.destination
+                                            },
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
+                                                contentDescription = stringResource(tab.labelRes),
+                                                tint = if (selected) glass.accentGlow.copy(alpha = 1f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                    }
+                                    androidx.compose.material3.IconButton(
+                                        onClick = {
+                                            haptic()
+                                            currentDestination = AppDestination.SEARCH
+                                        },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (currentDestination == AppDestination.SEARCH) Icons.Rounded.Search else Icons.Outlined.Search,
+                                            contentDescription = stringResource(R.string.nav_search),
+                                            tint = if (currentDestination == AppDestination.SEARCH) glass.accentGlow.copy(alpha = 1f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
+                    }
+
+                    // Frosted top edge OR solid system bar backing
+                    if (settings.solidSystemBars) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+                                .background(MaterialTheme.colorScheme.background)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+                                .background(MaterialTheme.colorScheme.background)
+                        )
+                    } else if (glass.frostedTopEdge) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 18.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
+                                            Color.Transparent,
+                                        )
+                                    )
+                                )
+                        )
                     }
                 }
             }
 
-            // Full-screen Settings overlay
+            // Full-screen Settings overlay honoring PageTransition preference
             AnimatedVisibility(
                 visible = isSettingsOpen,
-                enter = when (animMode) {
-                    AnimationMode.OFF -> fadeIn(tween(0))
-                    AnimationMode.REDUCED -> fadeIn(tween(140))
-                    AnimationMode.FULL -> slideInHorizontally(
+                enter = when {
+                    settings.pageTransition == PageTransition.NONE || animMode == AnimationMode.OFF -> fadeIn(tween(0))
+                    settings.pageTransition == PageTransition.FADE || animMode == AnimationMode.REDUCED -> fadeIn(tween(150))
+                    else -> slideInHorizontally(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
                             stiffness = Spring.StiffnessMediumLow,
                         )
                     ) { it } + fadeIn(tween(220))
                 },
-                exit = when (animMode) {
-                    AnimationMode.OFF -> fadeOut(tween(0))
-                    AnimationMode.REDUCED -> fadeOut(tween(120))
-                    AnimationMode.FULL -> slideOutHorizontally(
+                exit = when {
+                    settings.pageTransition == PageTransition.NONE || animMode == AnimationMode.OFF -> fadeOut(tween(0))
+                    settings.pageTransition == PageTransition.FADE || animMode == AnimationMode.REDUCED -> fadeOut(tween(130))
+                    else -> slideOutHorizontally(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
                             stiffness = Spring.StiffnessMedium,
@@ -403,11 +683,17 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                     settings = settings,
                     allSources = allSources,
                     localTrackCount = localTracks.size,
+                    audioFormat = playbackState.audioFormat,
+                    effectsStatus = effectsStatus,
+                    youtubeKeyTestResult = youtubeKeyTestResult,
                     onBack = { isSettingsOpen = false },
                     onUpdateSettings = viewModel::updateSettings,
                     onResetDefaults = viewModel::resetCustomizationDefaults,
+                    onResetTips = viewModel::resetTips,
+                    onResetSessionHistory = viewModel::resetSessionHistory,
                     onToggleSourceEnabled = viewModel::toggleSourceEnabled,
                     onSetDefaultSource = viewModel::setDefaultSource,
+                    onMoveSourceOrder = viewModel::moveSourceOrder,
                     onAddCustomSource = {
                         viewModel.clearSourceTestResult()
                         editingSource = null
@@ -421,12 +707,70 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                     onDeleteCustomSource = viewModel::deleteCustomSource,
                     onImportLocalFiles = { localAudioPicker.launch(arrayOf("audio/*")) },
                     onClearLocalFiles = viewModel::clearLocalFiles,
+                    onSaveYouTubeApiKey = viewModel::saveYouTubeApiKey,
+                    onClearYouTubeApiKey = viewModel::clearYouTubeApiKey,
+                    onTestYouTubeApiKey = viewModel::testYouTubeApiKey,
+                    currentUser = currentUser,
+                    favoriteArtists = onboardingState.favoriteArtists,
+                    onGoogleSignedIn = { user ->
+                        viewModel.onGoogleSignedIn(user, fromOnboarding = false)
+                    },
+                    onSignedOut = viewModel::clearSyncFlagOnSignOut,
+                    onEditFavoriteArtists = {
+                        viewModel.onArtistSearchChange("")
+                        if (onboardingState.artistsCatalog.isEmpty()) {
+                            viewModel.loadPopularArtists()
+                        }
+                        isEditingArtists = true
+                    },
+                    onOpenAbout = { isAboutOpen = true },
                 )
             }
 
-            // Full-screen expandable Now Playing overlay
+            // Full-screen About overlay (ALI x Kira, GitHub profile & source, version/build, Show welcome again)
             AnimatedVisibility(
-                visible = isNowPlayingExpanded && playbackState.currentTrack != null && !isSettingsOpen,
+                visible = isAboutOpen,
+                enter = fadeIn(tween(180)) + slideInHorizontally { it / 2 },
+                exit = fadeOut(tween(140)) + slideOutHorizontally { it / 2 },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                AboutScreen(
+                    onBack = { isAboutOpen = false },
+                    onReplayOnboarding = {
+                        isAboutOpen = false
+                        isSettingsOpen = false
+                        isNowPlayingExpanded = false
+                        viewModel.replayOnboarding()
+                    },
+                )
+            }
+
+            // Full-screen Edit Favourite Artists overlay from Settings
+            AnimatedVisibility(
+                visible = isEditingArtists,
+                enter = fadeIn(tween(180)) + slideInHorizontally { it / 2 },
+                exit = fadeOut(tween(140)) + slideOutHorizontally { it / 2 },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                EditFavoriteArtistsScreen(
+                    state = onboardingState,
+                    initialSelected = onboardingState.favoriteArtists,
+                    onBack = {
+                        viewModel.onArtistSearchChange("")
+                        isEditingArtists = false
+                    },
+                    onArtistSearchChange = viewModel::onArtistSearchChange,
+                    onRetryLoadArtists = viewModel::loadPopularArtists,
+                    onSave = { selected ->
+                        viewModel.updateFavoriteArtists(selected)
+                        isEditingArtists = false
+                    },
+                )
+            }
+
+            // Full-screen expandable Now Playing / YouTube video overlay
+            AnimatedVisibility(
+                visible = isNowPlayingExpanded && displayPlaybackState.currentTrack != null && !isSettingsOpen && !isAboutOpen,
                 enter = when (animMode) {
                     AnimationMode.OFF -> fadeIn(tween(0))
                     AnimationMode.REDUCED -> fadeIn(tween(140))
@@ -449,26 +793,97 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                val activeId = playbackState.currentTrack?.id
+                val activeId = displayPlaybackState.currentTrack?.id
                 NowPlayingSheet(
-                    playbackState = playbackState,
+                    playbackState = displayPlaybackState,
                     lyricsState = lyricsState,
                     settings = settings,
                     isFavorite = activeId != null && favoriteIds.contains(activeId),
-                    onCollapse = { isNowPlayingExpanded = false },
-                    onTogglePlayPause = viewModel.playbackManager::togglePlayPause,
-                    onSeekTo = viewModel.playbackManager::seekTo,
-                    onNext = viewModel.playbackManager::next,
-                    onPrevious = viewModel.playbackManager::previous,
-                    onToggleShuffle = viewModel.playbackManager::toggleShuffle,
-                    onCycleRepeat = viewModel.playbackManager::cycleRepeatMode,
+                    isVideoScreenVisible = isNowPlayingExpanded && !isSettingsOpen && !isAboutOpen,
+                    youtubeController = youtubeController,
+                    onYouTubePlaybackStateChange = viewModel::onYouTubePlaybackState,
+                    onYouTubeProgressChange = viewModel::onYouTubeProgress,
+                    onYouTubeVideoEnded = viewModel::onYouTubeVideoEnded,
+                    onYouTubeError = viewModel::onYouTubeError,
+                    onCollapse = {
+                        if (isYouTubeMode) {
+                            youtubeController.pause()
+                            viewModel.onYouTubePlaybackState(isPlaying = false, isBuffering = false)
+                        }
+                        isNowPlayingExpanded = false
+                    },
+                    onTogglePlayPause = {
+                        if (isYouTubeMode) {
+                            if (youtubeState.isPlaying) {
+                                youtubeController.pause()
+                            } else {
+                                viewModel.playbackManager.pause()
+                                youtubeController.play()
+                            }
+                        } else {
+                            viewModel.playbackManager.togglePlayPause()
+                        }
+                    },
+                    onSeekTo = { targetMs ->
+                        if (isYouTubeMode) {
+                            youtubeController.seekToSeconds(targetMs / 1000f)
+                            viewModel.onYouTubeProgress(targetMs, youtubeState.durationMs)
+                        } else {
+                            viewModel.playbackManager.seekTo(targetMs)
+                        }
+                    },
+                    onNext = {
+                        if (isYouTubeMode) {
+                            viewModel.playYouTubeNext()
+                        } else {
+                            viewModel.playbackManager.next()
+                        }
+                    },
+                    onPrevious = {
+                        if (isYouTubeMode) {
+                            viewModel.playYouTubePrevious()
+                        } else {
+                            viewModel.playbackManager.previous()
+                        }
+                    },
+                    onToggleShuffle = {
+                        if (!isYouTubeMode) viewModel.playbackManager.toggleShuffle()
+                    },
+                    onCycleRepeat = {
+                        if (!isYouTubeMode) viewModel.playbackManager.cycleRepeatMode()
+                    },
                     onToggleFavorite = viewModel::toggleFavorite,
                     onAddToPlaylist = { trackForPlaylistSheet = it },
                     onRetryLyrics = viewModel::retryLyrics,
-                    onPlayQueueIndex = viewModel.playbackManager::playQueueIndex,
-                    onRemoveFromQueue = viewModel.playbackManager::removeFromQueue,
-                    onMoveQueueItem = viewModel.playbackManager::moveQueueItem,
-                    onClearQueue = viewModel.playbackManager::clearQueue,
+                    onPlayQueueIndex = { idx ->
+                        if (isYouTubeMode) {
+                            viewModel.playYouTubeQueueIndex(idx)
+                        } else {
+                            viewModel.playbackManager.playQueueIndex(idx)
+                        }
+                    },
+                    onRemoveFromQueue = { idx ->
+                        if (isYouTubeMode) {
+                            viewModel.removeFromYouTubeQueue(idx)
+                        } else {
+                            viewModel.playbackManager.removeFromQueue(idx)
+                        }
+                    },
+                    onMoveQueueItem = { from, to ->
+                        if (isYouTubeMode) {
+                            viewModel.moveYouTubeQueueItem(from, to)
+                        } else {
+                            viewModel.playbackManager.moveQueueItem(from, to)
+                        }
+                    },
+                    onClearQueue = {
+                        if (isYouTubeMode) {
+                            youtubeController.pause()
+                            viewModel.stopYouTube()
+                        } else {
+                            viewModel.playbackManager.clearQueue()
+                        }
+                    },
                 )
             }
 
@@ -549,6 +964,26 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                     },
                 )
             }
+            if (isAccountSheetOpen) {
+                AccountSheet(
+                    currentUser = currentUser,
+                    favoriteArtists = onboardingState.favoriteArtists,
+                    onDismiss = { isAccountSheetOpen = false },
+                    onGoogleSignedIn = { user ->
+                        viewModel.onGoogleSignedIn(user, fromOnboarding = false)
+                    },
+                    onSignedOut = viewModel::clearSyncFlagOnSignOut,
+                    onEditFavoriteArtists = {
+                        viewModel.onArtistSearchChange("")
+                        if (onboardingState.artistsCatalog.isEmpty()) {
+                            viewModel.loadPopularArtists()
+                        }
+                        isEditingArtists = true
+                    },
+                    onOpenSettings = { isSettingsOpen = true },
+                    onOpenAbout = { isAboutOpen = true },
+                )
+            }
         }
     }
 }
@@ -561,7 +996,7 @@ private enum class NavTab(
     val testTag: String,
 ) {
     HOME(AppDestination.HOME, R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
-    SEARCH(AppDestination.SEARCH, R.string.nav_search, Icons.Rounded.Search, Icons.Outlined.Search, "nav_search"),
+    RADIO(AppDestination.RADIO, R.string.nav_radio, Icons.Rounded.Radio, Icons.Outlined.Radio, "nav_radio"),
     LIBRARY(AppDestination.LIBRARY, R.string.nav_library, Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_library"),
 }
 
@@ -571,66 +1006,102 @@ private fun LiquidGlassNavBar(
     onSelect: (AppDestination) -> Unit,
 ) {
     val glass = LocalGlassTokens.current
-    FrostedBarSurface(
-        shape = RoundedCornerShape(30.dp),
-        borderWidth = 1.1.dp,
-        tintStrength = 0.12f,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 66.dp),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+    val searchSelected = currentDestination == AppDestination.SEARCH
+    // Floating pill nav bar (Home | Radio | Library) + detached circular Search button (Screenshots 1, 5, 6, 7)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        FrostedBarSurface(
+            shape = CircleShape,
+            borderWidth = 1.1.dp,
+            tintStrength = 0.12f,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 64.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
         ) {
-            NavTab.entries.forEach { tab ->
-                val selected = currentDestination == tab.destination
-                GlassPanel(
-                    shape = CircleShape,
-                    fillColor = if (selected) glass.activePillFill else Color.Transparent,
-                    borderWidth = if (selected) 0.9.dp else 0.dp,
-                    onClick = { onSelect(tab.destination) },
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 52.dp)
-                        .testTag(tab.testTag),
-                ) {
-                    Column(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                NavTab.entries.forEach { tab ->
+                    val selected = currentDestination == tab.destination
+                    GlassPanel(
+                        shape = CircleShape,
+                        fillColor = if (selected) glass.activePillFill else Color.Transparent,
+                        borderWidth = if (selected) 0.9.dp else 0.dp,
+                        onClick = { onSelect(tab.destination) },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
+                            .testTag(tab.testTag),
                     ) {
-                        Icon(
-                            imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
-                            contentDescription = stringResource(tab.labelRes),
-                            tint = if (selected) {
-                                glass.accentGlow.copy(alpha = 1f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Text(
-                            text = stringResource(tab.labelRes),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                            color = if (selected) {
-                                glass.accentGlow.copy(alpha = 1f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
+                                contentDescription = stringResource(tab.labelRes),
+                                tint = if (selected) {
+                                    glass.accentGlow.copy(alpha = 1f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = stringResource(tab.labelRes),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (selected) {
+                                    glass.accentGlow.copy(alpha = 1f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
+            }
+        }
+
+        // Detached circular frosted Search button on the right
+        FrostedBarSurface(
+            shape = CircleShape,
+            borderWidth = if (searchSelected) 1.4.dp else 1.1.dp,
+            tintStrength = if (searchSelected) 0.22f else 0.12f,
+            onClick = { onSelect(AppDestination.SEARCH) },
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier
+                .size(62.dp)
+                .testTag("nav_search"),
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (searchSelected) Icons.Rounded.Search else Icons.Outlined.Search,
+                    contentDescription = stringResource(R.string.nav_search),
+                    tint = if (searchSelected) {
+                        glass.accentGlow.copy(alpha = 1f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    modifier = Modifier.size(26.dp),
+                )
             }
         }
     }

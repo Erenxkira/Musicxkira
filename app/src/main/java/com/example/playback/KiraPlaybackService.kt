@@ -2,6 +2,11 @@ package com.example.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.database.ContentObserver
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -25,6 +30,9 @@ import kotlinx.coroutines.launch
 class KiraPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
+    private var audioEffectsManager: AudioEffectsManager? = null
+    private var volumeObserver: ContentObserver? = null
+    private var lastMediaVolume: Int = -1
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @OptIn(UnstableApi::class)
@@ -35,9 +43,8 @@ class KiraPlaybackService : MediaSessionService() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
-            .setUserAgent("KiraMusic/1.0.0 (Android)")
+            .setUserAgent("KiraTune/1.0 (Android)")
 
-        // Wrap with DefaultDataSource so both HTTPS streams and local content:// URIs play seamlessly
         val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
 
         val audioAttributes = AudioAttributes.Builder()
@@ -52,13 +59,45 @@ class KiraPlaybackService : MediaSessionService() {
             .setPauseAtEndOfMediaItems(!PlaybackFormatBridge.autoplayNext.value)
             .build()
 
+        val effects = AudioEffectsManager(this)
+        audioEffectsManager = effects
+        effects.attachToSession(exoPlayer.audioSessionId)
+
         serviceScope.launch {
             PlaybackFormatBridge.autoplayNext.collect { autoplay ->
                 exoPlayer.pauseAtEndOfMediaItems = !autoplay
             }
         }
+        serviceScope.launch {
+            AudioEffectsBridge.config.collect { config ->
+                effects.applyConfig(config)
+            }
+        }
+
+        // Observe STREAM_MUSIC volume so "Pause at zero volume" actually pauses when muted
+        val audioManager = getSystemService(AudioManager::class.java)
+        lastMediaVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: -1
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                val vol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: return
+                if (PlaybackFormatBridge.pauseAtZeroVolume.value &&
+                    lastMediaVolume > 0 && vol == 0 && exoPlayer.isPlaying
+                ) {
+                    exoPlayer.pause()
+                }
+                lastMediaVolume = vol
+            }
+        }
+        volumeObserver = observer
+        runCatching {
+            contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, observer)
+        }
 
         exoPlayer.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                effects.attachToSession(audioSessionId)
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 PlaybackFormatBridge.reset()
                 updateFormat(exoPlayer, exoPlayer.currentTracks)
@@ -70,6 +109,7 @@ class KiraPlaybackService : MediaSessionService() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
+                    effects.attachToSession(exoPlayer.audioSessionId)
                     updateFormat(exoPlayer, exoPlayer.currentTracks)
                 }
             }
@@ -105,6 +145,12 @@ class KiraPlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val currentPlayer = mediaSession?.player
+        if (PlaybackFormatBridge.stopOnTaskRemoved.value) {
+            currentPlayer?.pause()
+            currentPlayer?.stop()
+            stopSelf()
+            return
+        }
         if (currentPlayer == null || !currentPlayer.playWhenReady || currentPlayer.mediaItemCount == 0) {
             stopSelf()
         }
@@ -112,6 +158,12 @@ class KiraPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         serviceScope.cancel()
+        volumeObserver?.let { obs ->
+            runCatching { contentResolver.unregisterContentObserver(obs) }
+        }
+        volumeObserver = null
+        audioEffectsManager?.release()
+        audioEffectsManager = null
         PlaybackFormatBridge.reset()
         mediaSession?.run {
             player.release()

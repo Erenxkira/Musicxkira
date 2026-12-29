@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Kira Music"
+rootProject.name = "KiraTune"
 
 include(":app")

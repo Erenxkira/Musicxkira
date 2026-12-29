@@ -51,10 +51,18 @@ class PlaybackManager(private val context: Context) {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var progressJob: Job? = null
+    private var fadeJob: Job? = null
     private var pendingAction: ((MediaController) -> Unit)? = null
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+    private val sessionPlayedTrackIds = mutableSetOf<String>()
+    private var defaultShuffleSetting: Boolean = false
+    private var defaultRepeatSetting: RepeatModeOption = RepeatModeOption.OFF
+    private var smartShuffleSetting: Boolean = false
+    private var noRepeatInSessionSetting: Boolean = false
+    private var lastRecordedTrackId: String? = null
 
     init {
         connectController()
@@ -117,6 +125,10 @@ class PlaybackManager(private val context: Context) {
         }
         val currentIndex = player.currentMediaItemIndex.takeIf { it in queue.indices } ?: -1
         val currentTrack = currentIndex.takeIf { it >= 0 }?.let { queue[it] }
+        if (currentTrack != null && currentTrack.id != lastRecordedTrackId) {
+            lastRecordedTrackId = currentTrack.id
+            sessionPlayedTrackIds.add(currentTrack.id)
+        }
         val rawDuration = player.duration
         val durationMs = if (rawDuration > 0L) rawDuration else 0L
         val repeatMode = when (player.repeatMode) {
@@ -144,19 +156,31 @@ class PlaybackManager(private val context: Context) {
         }
     }
 
-    private var defaultShuffleSetting: Boolean = false
-    private var defaultRepeatSetting: RepeatModeOption = RepeatModeOption.OFF
-
     fun applyPlaybackSettings(
         autoplayNext: Boolean,
         crossfadeSeconds: Int,
+        fadeOnPauseAndSkip: Boolean,
+        smartShuffle: Boolean,
+        noRepeatInSession: Boolean,
+        pauseAtZeroVolume: Boolean,
+        stopOnTaskRemoved: Boolean,
         defaultShuffle: Boolean,
         defaultRepeat: RepeatModeOption,
     ) {
         PlaybackFormatBridge.setAutoplayNext(autoplayNext)
         PlaybackFormatBridge.setCrossfadeSeconds(crossfadeSeconds)
+        PlaybackFormatBridge.setFadeOnPauseAndSkip(fadeOnPauseAndSkip)
+        PlaybackFormatBridge.setPauseAtZeroVolume(pauseAtZeroVolume)
+        PlaybackFormatBridge.setStopOnTaskRemoved(stopOnTaskRemoved)
+        smartShuffleSetting = smartShuffle
+        noRepeatInSessionSetting = noRepeatInSession
         defaultShuffleSetting = defaultShuffle
         defaultRepeatSetting = defaultRepeat
+    }
+
+    fun resetSessionHistory() {
+        sessionPlayedTrackIds.clear()
+        lastRecordedTrackId = null
     }
 
     private fun startProgressLoop() {
@@ -167,22 +191,23 @@ class PlaybackManager(private val context: Context) {
                 if (player != null && player.mediaItemCount > 0) {
                     val pos = player.currentPosition.coerceAtLeast(0L)
                     val dur = if (player.duration > 0L) player.duration else 0L
-                    // Smooth volume fade-out/fade-in envelope when crossfade is configured
                     val fadeSec = PlaybackFormatBridge.crossfadeSeconds.value
-                    if (fadeSec > 0 && player.isPlaying && dur > fadeSec * 2000L) {
-                        val fadeMs = fadeSec * 1000f
-                        val remaining = (dur - pos).toFloat()
-                        val volume = when {
-                            pos < fadeMs -> (pos / fadeMs).coerceIn(0.1f, 1f)
-                            remaining < fadeMs && player.hasNextMediaItem() ->
-                                (remaining / fadeMs).coerceIn(0.1f, 1f)
-                            else -> 1f
+                    if (fadeJob?.isActive != true) {
+                        if (fadeSec > 0 && player.isPlaying && dur > fadeSec * 2000L) {
+                            val fadeMs = fadeSec * 1000f
+                            val remaining = (dur - pos).toFloat()
+                            val volume = when {
+                                pos < fadeMs -> (pos / fadeMs).coerceIn(0.1f, 1f)
+                                remaining < fadeMs && player.hasNextMediaItem() ->
+                                    (remaining / fadeMs).coerceIn(0.1f, 1f)
+                                else -> 1f
+                            }
+                            if (kotlin.math.abs(player.volume - volume) > 0.03f) {
+                                player.volume = volume
+                            }
+                        } else if (player.volume < 0.99f && player.isPlaying) {
+                            player.volume = 1f
                         }
-                        if (kotlin.math.abs(player.volume - volume) > 0.03f) {
-                            player.volume = volume
-                        }
-                    } else if (player.volume < 0.99f) {
-                        player.volume = 1f
                     }
                     _state.update {
                         if (it.positionMs != pos || (dur > 0L && it.durationMs != dur)) {
@@ -210,9 +235,42 @@ class PlaybackManager(private val context: Context) {
         }
     }
 
+    private fun fadeVolume(player: MediaController, from: Float, to: Float, durationMs: Long = 160L, onEnd: () -> Unit = {}) {
+        fadeJob?.cancel()
+        if (!PlaybackFormatBridge.fadeOnPauseAndSkip.value) {
+            player.volume = to
+            onEnd()
+            return
+        }
+        fadeJob = scope.launch {
+            val steps = 8
+            val stepDelay = (durationMs / steps).coerceAtLeast(10L)
+            for (i in 1..steps) {
+                val frac = i.toFloat() / steps
+                player.volume = (from + (to - from) * frac).coerceIn(0f, 1f)
+                delay(stepDelay)
+            }
+            onEnd()
+        }
+    }
+
+    /** Interleaves tracks across distinct artists/sources so adjacent songs feel varied. */
+    private fun smartShuffleOrder(tracks: List<Track>, anchor: Track): List<Track> {
+        val remaining = tracks.filterNot { it.id == anchor.id }.shuffled().toMutableList()
+        val result = mutableListOf(anchor)
+        while (remaining.isNotEmpty()) {
+            val lastArtist = result.last().artist.lowercase()
+            val pickIdx = remaining.indexOfFirst { it.artist.lowercase() != lastArtist }
+                .takeIf { it >= 0 } ?: 0
+            result.add(remaining.removeAt(pickIdx))
+        }
+        return result
+    }
+
     fun playTracks(tracks: List<Track>, startIndex: Int = 0, shuffle: Boolean? = null) {
         if (tracks.isEmpty()) return
         val safeIndex = startIndex.coerceIn(tracks.indices)
+        val anchor = tracks[safeIndex]
         PlaybackFormatBridge.reset()
         _state.update { it.copy(errorMessage = null) }
         val resolvedShuffle = shuffle ?: defaultShuffleSetting
@@ -221,16 +279,34 @@ class PlaybackManager(private val context: Context) {
             RepeatModeOption.ONE -> Player.REPEAT_MODE_ONE
             RepeatModeOption.OFF -> Player.REPEAT_MODE_OFF
         }
+
+        // Honor "Don't repeat in session" when starting a fresh list
+        val baseTracks = if (noRepeatInSessionSetting && tracks.size > 1) {
+            val unseen = tracks.filter { it.id == anchor.id || it.id !in sessionPlayedTrackIds }
+            if (unseen.size > 1) unseen else tracks
+        } else {
+            tracks
+        }
+
+        val orderedTracks = if (resolvedShuffle && smartShuffleSetting && baseTracks.size > 2) {
+            smartShuffleOrder(baseTracks, anchor)
+        } else {
+            baseTracks
+        }
+        val finalStartIdx = orderedTracks.indexOfFirst { it.id == anchor.id }.coerceAtLeast(0)
+
         withController { player ->
-            val items = tracks.map { TrackMediaItemMapper.toMediaItem(it) }
-            player.volume = 1f
-            player.shuffleModeEnabled = resolvedShuffle
+            fadeJob?.cancel()
+            val items = orderedTracks.map { TrackMediaItemMapper.toMediaItem(it) }
+            player.volume = if (PlaybackFormatBridge.fadeOnPauseAndSkip.value) 0.15f else 1f
+            player.shuffleModeEnabled = if (smartShuffleSetting && resolvedShuffle) false else resolvedShuffle
             if (player.mediaItemCount == 0) {
                 player.repeatMode = resolvedRepeat
             }
-            player.setMediaItems(items, safeIndex, 0L)
+            player.setMediaItems(items, finalStartIdx, 0L)
             player.prepare()
             player.play()
+            fadeVolume(player, player.volume, 1f, durationMs = 200L)
         }
     }
 
@@ -250,10 +326,12 @@ class PlaybackManager(private val context: Context) {
     fun playQueueIndex(index: Int) {
         withController { player ->
             if (index in 0 until player.mediaItemCount) {
-                player.volume = 1f
-                player.seekToDefaultPosition(index)
-                player.prepare()
-                player.play()
+                fadeVolume(player, player.volume, 0.05f, durationMs = 110L) {
+                    player.seekToDefaultPosition(index)
+                    player.prepare()
+                    player.play()
+                    fadeVolume(player, 0.05f, 1f, durationMs = 160L)
+                }
             }
         }
     }
@@ -279,9 +357,21 @@ class PlaybackManager(private val context: Context) {
 
     fun clearQueue() {
         PlaybackFormatBridge.reset()
+        fadeJob?.cancel()
         withController { player ->
             player.clearMediaItems()
             player.stop()
+        }
+    }
+
+    fun pause() {
+        withController { player ->
+            if (player.isPlaying) {
+                fadeVolume(player, player.volume, 0.02f, durationMs = 140L) {
+                    player.pause()
+                    player.volume = 1f
+                }
+            }
         }
     }
 
@@ -289,7 +379,10 @@ class PlaybackManager(private val context: Context) {
         withController { player ->
             if (player.mediaItemCount == 0) return@withController
             if (player.isPlaying) {
-                player.pause()
+                fadeVolume(player, player.volume, 0.02f, durationMs = 150L) {
+                    player.pause()
+                    player.volume = 1f
+                }
             } else {
                 if (player.playbackState == Player.STATE_IDLE) {
                     player.prepare()
@@ -297,7 +390,9 @@ class PlaybackManager(private val context: Context) {
                 if (player.playbackState == Player.STATE_ENDED) {
                     player.seekTo(0L)
                 }
+                player.volume = if (PlaybackFormatBridge.fadeOnPauseAndSkip.value) 0.05f else 1f
                 player.play()
+                fadeVolume(player, player.volume, 1f, durationMs = 170L)
             }
         }
     }
@@ -311,25 +406,51 @@ class PlaybackManager(private val context: Context) {
         }
     }
 
+    private fun findNextUnseenIndex(player: MediaController): Int {
+        val current = player.currentMediaItemIndex
+        val count = player.mediaItemCount
+        if (count <= 1) return -1
+        for (offset in 1 until count) {
+            val candidate = (current + offset) % count
+            val id = player.getMediaItemAt(candidate).mediaId
+            if (id !in sessionPlayedTrackIds) return candidate
+        }
+        return -1
+    }
+
     fun next() {
         withController { player ->
-            if (player.hasNextMediaItem()) {
-                player.seekToNextMediaItem()
-            } else if (player.mediaItemCount > 0) {
-                player.seekToDefaultPosition(0)
+            if (player.mediaItemCount == 0) return@withController
+            val targetIdx = if (noRepeatInSessionSetting) {
+                findNextUnseenIndex(player)
+            } else {
+                -1
             }
-            if (!player.isPlaying) player.play()
+            fadeVolume(player, player.volume, 0.05f, durationMs = 120L) {
+                when {
+                    targetIdx >= 0 -> player.seekToDefaultPosition(targetIdx)
+                    player.hasNextMediaItem() -> player.seekToNextMediaItem()
+                    else -> player.seekToDefaultPosition(0)
+                }
+                if (!player.isPlaying) player.play()
+                fadeVolume(player, 0.05f, 1f, durationMs = 160L)
+            }
         }
     }
 
     fun previous() {
         withController { player ->
+            if (player.mediaItemCount == 0) return@withController
             if (player.currentPosition > 3_500L) {
                 player.seekTo(0L)
-            } else if (player.hasPreviousMediaItem()) {
-                player.seekToPreviousMediaItem()
-            } else if (player.mediaItemCount > 0) {
-                player.seekToDefaultPosition(player.mediaItemCount - 1)
+                return@withController
+            }
+            fadeVolume(player, player.volume, 0.05f, durationMs = 120L) {
+                when {
+                    player.hasPreviousMediaItem() -> player.seekToPreviousMediaItem()
+                    else -> player.seekToDefaultPosition(player.mediaItemCount - 1)
+                }
+                fadeVolume(player, 0.05f, 1f, durationMs = 160L)
             }
         }
     }
@@ -356,6 +477,7 @@ class PlaybackManager(private val context: Context) {
 
     fun release() {
         progressJob?.cancel()
+        fadeJob?.cancel()
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null

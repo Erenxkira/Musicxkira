@@ -24,10 +24,39 @@ data class Track(
 ) {
     val streamUrl: String
         get() = streamUrlOverride?.takeIf { it.isNotBlank() }
-            ?: "https://api.audius.co/v1/tracks/$id/stream?app_name=KiraMusic"
+            ?: "https://api.audius.co/v1/tracks/$id/stream?app_name=KiraTune"
+
+    val isYouTube: Boolean
+        get() = sourceType == MusicSourceType.YOUTUBE || sourceId == AppSettings.BUILTIN_YOUTUBE_ID
+
+    val youtubeVideoId: String?
+        get() {
+            if (!isYouTube) return null
+            val fromId = id.removePrefix("yt_")
+            if (YOUTUBE_VIDEO_ID_REGEX.matches(fromId)) return fromId
+            return streamUrlOverride?.let(::extractYouTubeVideoId)
+        }
 
     val formattedDuration: String
         get() = if (isLiveStream) "LIVE" else formatSeconds(durationSeconds)
+}
+
+val YOUTUBE_VIDEO_ID_REGEX = Regex("""^[A-Za-z0-9_-]{11}$""")
+
+fun extractYouTubeVideoId(url: String): String? {
+    val trimmed = url.trim()
+    val patterns = listOf(
+        Regex("""[?&]v=([A-Za-z0-9_-]{11})"""),
+        Regex("""youtu\.be/([A-Za-z0-9_-]{11})"""),
+        Regex("""youtube\.com/embed/([A-Za-z0-9_-]{11})"""),
+    )
+    for (pattern in patterns) {
+        val candidate = pattern.find(trimmed)?.groupValues?.getOrNull(1)
+        if (candidate != null && YOUTUBE_VIDEO_ID_REGEX.matches(candidate)) {
+            return candidate
+        }
+    }
+    return null
 }
 
 @Immutable

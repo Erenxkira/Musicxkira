@@ -53,6 +53,20 @@ object NetworkModule {
             .create(AudiusApi::class.java)
     }
 
+    private val youTubeClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val request = chain.request().newBuilder()
+                    .header("Accept", "application/json")
+                    .header("Referer", YouTubeApi.EMBED_REFERER)
+                    .build()
+                chain.proceed(request)
+            }
+            .build()
+    }
+
     val lrcLibApi: LrcLibApi by lazy {
         Retrofit.Builder()
             .baseUrl(LrcLibApi.BASE_URL)
@@ -60,5 +74,14 @@ object NetworkModule {
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(LrcLibApi::class.java)
+    }
+
+    val youTubeApi: YouTubeApi by lazy {
+        Retrofit.Builder()
+            .baseUrl(YouTubeApi.BASE_URL)
+            .client(youTubeClient)
+            .addConverterFactory(MoshiConverterFactory.create(moshi))
+            .build()
+            .create(YouTubeApi::class.java)
     }
 }
