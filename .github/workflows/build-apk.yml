@@ -99,7 +99,17 @@ jobs:
         run: |
           chmod +x gradlew
           java -version
-          ls -la gradle/wrapper/gradle-wrapper.jar debug.keystore app/google-services.json .env.example 2>&1 || true
+          for f in gradle/wrapper/gradle-wrapper.jar debug.keystore app/google-services.json .env.example; do
+            if [ -f "$f" ]; then
+              echo "OK: $f"
+            else
+              echo "MISSING: $f"
+              if [ "$f" = "app/google-services.json" ]; then
+                echo "ERROR: app/google-services.json is missing from the repo (needed for R.string.default_web_client_id)."
+                exit 1
+              fi
+            fi
+          done
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -107,16 +117,14 @@ jobs:
       - name: Build Debug APK
         run: |
           set +e
-          ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace 2>&1 | tee build.log
+          ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache 2>&1 | tee build.log
           EXIT_CODE=${PIPESTATUS[0]}
           set -e
           if [ "$EXIT_CODE" -ne 0 ]; then
             echo ""
-            echo "================ ERROR SUMMARY ================"
-            grep -nE "^FAILURE:|^\* What went wrong:|^Execution failed for task|^e: |^Caused by:|Could not |Failed to |Unresolved reference|OutOfMemoryError" build.log | head -n 40 || true
-            echo "------------ FAILURE DETAILS ------------"
-            awk '/^FAILURE:/{f=1} f && c++<30' build.log || true
-            echo "==============================================="
+            echo "=== EXACT ERROR ==="
+            grep -vE "^[[:space:]]+at " build.log | grep -E "^e: |^Execution failed|^\* What went wrong:|^> |^Caused by:" | head -n 5 || true
+            echo "=== END ==="
             exit "$EXIT_CODE"
           fi
 
