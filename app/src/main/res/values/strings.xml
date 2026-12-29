@@ -1,0 +1,166 @@
+<resources>
+    <string name="app_name">Kira Music</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_library">Library</string>
+
+    <!-- Common -->
+    <string name="cd_back">Back</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_appearance">Appearance settings</string>
+    <string name="cd_favorite">Toggle favorite</string>
+    <string name="cd_add_to_playlist">Add to playlist</string>
+    <string name="cd_more_options">More options</string>
+    <string name="cd_play">Play</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_next">Next track</string>
+    <string name="cd_previous">Previous track</string>
+    <string name="cd_shuffle">Toggle shuffle</string>
+    <string name="cd_repeat">Cycle repeat mode</string>
+    <string name="cd_expand_player">Expand Now Playing</string>
+    <string name="cd_collapse_player">Collapse Now Playing</string>
+    <string name="cd_album_art">Album artwork</string>
+    <string name="cd_remove_from_queue">Remove from queue</string>
+    <string name="cd_remove_from_playlist">Remove from playlist</string>
+    <string name="cd_delete_playlist">Delete playlist</string>
+    <string name="cd_rename_playlist">Rename playlist</string>
+    <string name="cd_create_playlist">Create playlist</string>
+    <string name="cd_move_up">Move up in queue</string>
+    <string name="cd_move_down">Move down in queue</string>
+
+    <!-- Home -->
+    <string name="home_subtitle">Trending on Audius</string>
+    <string name="home_featured_label">Featured Now</string>
+    <string name="home_trending_tracks">Trending Tracks</string>
+    <string name="home_empty_title">No tracks found</string>
+    <string name="home_empty_body">Try switching the genre or timeframe filter.</string>
+    <string name="home_error_title">Could not load tracks</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_play_now">Play</string>
+    <string name="action_play_all">Play All</string>
+    <string name="action_shuffle_all">Shuffle</string>
+
+    <!-- Search -->
+    <string name="search_placeholder">Search songs or artists</string>
+    <string name="search_discover_title">Browse by mood &amp; genre</string>
+    <string name="search_empty_prompt">Search Audius for millions of independent tracks.</string>
+    <string name="search_no_results_title">No matching tracks</string>
+    <string name="search_no_results_body">Try a different keyword or artist name.</string>
+    <string name="search_error_title">Search failed</string>
+
+    <!-- Library -->
+    <string name="library_title">Your Library</string>
+    <string name="library_tab_favorites">Favorites</string>
+    <string name="library_tab_playlists">Playlists</string>
+    <string name="library_favorites_empty_title">No favorites yet</string>
+    <string name="library_favorites_empty_body">Tap the heart on any track to save it on this device.</string>
+    <string name="library_playlists_empty_title">No playlists yet</string>
+    <string name="library_playlists_empty_body">Create a playlist to organize tracks saved on this device.</string>
+    <string name="library_playlist_empty_title">Playlist is empty</string>
+    <string name="library_playlist_empty_body">Add tracks from Home, Search, or Now Playing.</string>
+    <string name="action_new_playlist">New Playlist</string>
+    <string name="dialog_create_playlist_title">New Playlist</string>
+    <string name="dialog_rename_playlist_title">Rename Playlist</string>
+    <string name="dialog_playlist_name_label">Playlist name</string>
+    <string name="dialog_playlist_desc_label">Description (optional)</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_create">Create</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_clear_queue">Clear</string>
+    <string name="sheet_add_to_playlist_title">Add to Playlist</string>
+
+    <!-- Now Playing -->
+    <string name="now_playing_label">Now Playing</string>
+    <string name="tab_track">Track</string>
+    <string name="tab_lyrics">Lyrics</string>
+    <string name="tab_queue">Queue</string>
+    <string name="details_title">Track &amp; Audio Details</string>
+    <string name="detail_genre">Genre</string>
+    <string name="detail_duration">Duration</string>
+    <string name="detail_release_date">Released</string>
+    <string name="detail_codec">Codec</string>
+    <string name="detail_bitrate">Bitrate</string>
+    <string name="detail_sample_rate">Sample Rate</string>
+    <string name="value_unknown">Unknown</string>
+
+    <!-- Lyrics -->
+    <string name="lyrics_loading">Finding synced lyrics…</string>
+    <string name="lyrics_not_found">No lyrics found</string>
+    <string name="lyrics_instrumental">Instrumental track</string>
+    <string name="lyrics_unsynced_badge">Unsynced lyrics</string>
+    <string name="lyrics_synced_hint">Tap any line to jump to that moment</string>
+    <string name="lyrics_error">Could not load lyrics</string>
+
+    <!-- Queue -->
+    <string name="queue_empty">Your queue is empty</string>
+    <string name="queue_now_playing">Playing Now</string>
+    <string name="queue_up_next">Up Next</string>
+
+    <!-- Appearance -->
+    <string name="appearance_title">Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="reduce_motion_label">Reduce motion</string>
+    <string name="reduce_motion_desc">Softens crossfades, scales, and spring bounces</string>
+
+    <!-- Notification -->
+    <string name="playback_channel_name">Media Playback</string>
+
+    <!-- Settings -->
+    <string name="cd_settings">Open settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_artwork">Artwork &amp; Motion</string>
+    <string name="settings_section_lyrics">Lyrics</string>
+    <string name="settings_section_playback">Playback</string>
+    <string name="settings_section_sources">Music Sources</string>
+    <string name="settings_accent_color">Accent color</string>
+    <string name="settings_accent_album_art">Album art</string>
+    <string name="settings_accent_custom">Custom</string>
+    <string name="settings_glass_blur">Glass blur</string>
+    <string name="settings_glass_transparency">Glass frost</string>
+    <string name="settings_animation">Animation</string>
+    <string name="settings_artwork_style">Artwork style</string>
+    <string name="settings_lyrics_enabled">Show lyrics</string>
+    <string name="settings_lyrics_size">Text size</string>
+    <string name="settings_lyrics_alignment">Alignment</string>
+    <string name="settings_lyrics_disabled_title">Lyrics are turned off</string>
+    <string name="settings_lyrics_disabled_body">Enable lyrics in Settings to view synced lyrics here.</string>
+    <string name="settings_autoplay_next">Autoplay next track</string>
+    <string name="settings_autoplay_next_desc">Continue seamlessly to the next track in queue</string>
+    <string name="settings_crossfade">Crossfade length</string>
+    <string name="settings_default_shuffle">Default shuffle</string>
+    <string name="settings_default_repeat">Default repeat</string>
+    <string name="settings_reset_defaults">Reset to defaults</string>
+    <string name="settings_reset_dialog_title">Reset customization?</string>
+    <string name="settings_reset_dialog_body">Theme, accent, glass, artwork, lyrics, and playback settings will return to defaults. Your library and custom sources will be kept.</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_open_settings">Open Settings</string>
+
+    <!-- Music Sources -->
+    <string name="sources_add">Add source</string>
+    <string name="sources_edit">Edit source</string>
+    <string name="sources_default_badge">Default</string>
+    <string name="sources_set_default">Set default</string>
+    <string name="sources_import_local">Import audio files</string>
+    <string name="sources_clear_local">Clear local</string>
+    <string name="sources_none_enabled_title">No music sources enabled</string>
+    <string name="sources_none_enabled_body">Turn on Audius, Local Files, or a custom source in Settings to browse and search music.</string>
+    <string name="sources_test">Test</string>
+    <string name="sources_testing">Testing…</string>
+    <string name="sources_json_example_title">JSON playlist format example</string>
+    <string name="sources_copy_example">Copy example</string>
+    <string name="sources_copied">Example copied</string>
+    <string name="sources_name_label">Source name</string>
+    <string name="sources_url_label">Stream or playlist URL</string>
+    <string name="sources_artist_label">Artist / station (optional)</string>
+    <string name="sources_artwork_url_label">Artwork URL (optional)</string>
+    <string name="sources_lyrics_url_label">Lyrics URL (optional)</string>
+    <string name="sources_delete_title">Delete source?</string>
+    <string name="sources_delete_body">This removes the custom source from this device.</string>
+</resources>

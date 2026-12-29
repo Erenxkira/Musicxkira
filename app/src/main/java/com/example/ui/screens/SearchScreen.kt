@@ -1,0 +1,285 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.model.AUDIUS_GENRES
+import com.example.data.model.Track
+import com.example.ui.SearchUiState
+import com.example.ui.TrackListUiState
+import com.example.ui.components.GlassChip
+import com.example.ui.components.GlassEmptyOrErrorState
+import com.example.ui.components.GlassPanel
+import com.example.ui.components.TrackListShimmer
+import com.example.ui.components.TrackRowCard
+import com.example.ui.theme.LocalGlassTokens
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SearchScreen(
+    state: SearchUiState,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    favoriteIds: Set<String>,
+    bottomPadding: Dp,
+    onQueryChange: (String) -> Unit,
+    onSubmitQuery: (String) -> Unit,
+    onPlayTracks: (List<Track>, Int) -> Unit,
+    onToggleFavorite: (Track) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val glass = LocalGlassTokens.current
+    val focusManager = LocalFocusManager.current
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+    ) {
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.nav_search),
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+            )
+            GlassPanel(
+                shape = CircleShape,
+                elevated = true,
+                modifier = Modifier.size(48.dp),
+            ) {
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = stringResource(R.string.cd_settings),
+                        tint = glass.accentGlow,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Liquid glass search bar
+        GlassPanel(
+            shape = CircleShape,
+            elevated = true,
+            borderWidth = 1.1.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 54.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = glass.accentGlow,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                BasicTextField(
+                    value = state.query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(glass.accentGlow),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            focusManager.clearFocus()
+                            onSubmitQuery(state.query)
+                        }
+                    ),
+                    decorationBox = { innerTextField ->
+                        if (state.query.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.search_placeholder),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        innerTextField()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("search_input"),
+                )
+                if (state.query.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.testTag("clear_search_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_clear_search),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (!state.hasSearched) {
+                item(key = "discover_prompt") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = stringResource(R.string.search_discover_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AUDIUS_GENRES.filter { it != "All" }.forEach { genre ->
+                                GlassChip(
+                                    label = genre,
+                                    selected = false,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        onSubmitQuery(genre)
+                                    },
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        GlassEmptyOrErrorState(
+                            icon = Icons.Rounded.Search,
+                            title = stringResource(R.string.nav_search),
+                            body = stringResource(R.string.search_empty_prompt),
+                        )
+                    }
+                }
+            } else {
+                when (val results = state.resultsState) {
+                    is TrackListUiState.Loading -> {
+                        item(key = "search_loading") {
+                            TrackListShimmer(count = 6)
+                        }
+                    }
+
+                    is TrackListUiState.Error -> {
+                        item(key = "search_error") {
+                            GlassEmptyOrErrorState(
+                                icon = Icons.Rounded.CloudOff,
+                                title = stringResource(R.string.search_error_title),
+                                body = results.message,
+                                actionLabel = stringResource(R.string.action_retry),
+                                onAction = { onSubmitQuery(state.query) },
+                            )
+                        }
+                    }
+
+                    is TrackListUiState.NoSourcesEnabled -> {
+                        item(key = "search_no_sources") {
+                            GlassEmptyOrErrorState(
+                                icon = Icons.Rounded.Settings,
+                                title = stringResource(R.string.sources_none_enabled_title),
+                                body = stringResource(R.string.sources_none_enabled_body),
+                                actionLabel = stringResource(R.string.action_open_settings),
+                                onAction = onOpenSettings,
+                            )
+                        }
+                    }
+
+                    is TrackListUiState.Empty -> {
+                        item(key = "search_empty") {
+                            GlassEmptyOrErrorState(
+                                icon = Icons.Rounded.SearchOff,
+                                title = stringResource(R.string.search_no_results_title),
+                                body = stringResource(R.string.search_no_results_body),
+                            )
+                        }
+                    }
+
+                    is TrackListUiState.Success -> {
+                        itemsIndexed(
+                            items = results.tracks,
+                            key = { _, item -> "search_${item.id}" },
+                        ) { index, track ->
+                            TrackRowCard(
+                                track = track,
+                                isCurrent = currentTrackId == track.id,
+                                isPlaying = isPlaying && currentTrackId == track.id,
+                                isFavorite = favoriteIds.contains(track.id),
+                                onPlay = { onPlayTracks(results.tracks, index) },
+                                onToggleFavorite = { onToggleFavorite(track) },
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
