@@ -60,6 +60,7 @@ import com.example.data.model.AUDIUS_GENRES
 import com.example.data.model.Track
 import com.example.data.model.TrendingTimeframe
 import com.example.data.repository.DownloadProgress
+import com.example.data.repository.diversifyByArtist
 import com.example.ui.HomeUiState
 import com.example.ui.TrackListUiState
 import com.example.ui.components.GlassChip
@@ -124,16 +125,20 @@ fun HomeScreen(
     val videoTracks = remember(trendingTracks) { trendingTracks.filter { it.isYouTube } }
 
     val speedDialTracks = remember(recentlyPlayed, favorites, state.recommendedTracks, audioTracks) {
-        (recentlyPlayed + state.recommendedTracks + favorites + audioTracks)
-            .distinctBy { it.id }
-            .take(9)
+        diversifyByArtist(
+            (state.recommendedTracks + audioTracks + favorites + recentlyPlayed)
+                .distinctBy { it.id },
+            maxPerArtist = 2,
+        ).take(9)
     }
 
     val daylistTracks = remember(state.recommendedTracks, audioTracks, favorites) {
-        (state.recommendedTracks + audioTracks + favorites)
-            .filterNot { it.isYouTube }
-            .distinctBy { it.id }
-            .take(40)
+        diversifyByArtist(
+            (state.recommendedTracks + audioTracks + favorites)
+                .filterNot { it.isYouTube }
+                .distinctBy { it.id },
+            maxPerArtist = 2,
+        ).take(40)
     }
 
     val genreMixCards = remember(audioTracks, state.recommendedTracks) {

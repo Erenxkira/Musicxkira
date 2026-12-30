@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
@@ -244,6 +245,7 @@ private fun SourcePriorityCard(
     }
     val icon = when (source.type) {
         MusicSourceType.AUDIUS -> Icons.Rounded.Radio
+        MusicSourceType.ITUNES -> Icons.Rounded.Album
         MusicSourceType.LOCAL -> Icons.Rounded.FolderOpen
         MusicSourceType.YOUTUBE -> Icons.Rounded.SmartDisplay
         MusicSourceType.DIRECT_AUDIO -> Icons.Rounded.Link

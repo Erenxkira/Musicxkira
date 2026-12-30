@@ -145,6 +145,9 @@ object TrackMediaItemMapper {
     private const val EXTRA_STREAM_OVERRIDE = "kira_stream_override"
     private const val EXTRA_LYRICS_OVERRIDE = "kira_lyrics_override"
     private const val EXTRA_IS_LIVE = "kira_is_live"
+    private const val EXTRA_IS_VERIFIED = "kira_is_verified"
+    private const val EXTRA_ALBUM_NAME = "kira_album_name"
+    private const val EXTRA_IS_PREVIEW = "kira_is_preview"
 
     fun toMediaItem(track: Track): MediaItem {
         val extras = Bundle().apply {
@@ -160,6 +163,9 @@ object TrackMediaItemMapper {
             putString(EXTRA_STREAM_OVERRIDE, track.streamUrlOverride)
             putString(EXTRA_LYRICS_OVERRIDE, track.lyricsUrlOverride)
             putBoolean(EXTRA_IS_LIVE, track.isLiveStream)
+            putBoolean(EXTRA_IS_VERIFIED, track.isVerified)
+            putString(EXTRA_ALBUM_NAME, track.albumName)
+            putBoolean(EXTRA_IS_PREVIEW, track.isPreview)
         }
         val artworkUri = (track.artworkUrl ?: track.artworkSmallUrl)
             ?.let { android.net.Uri.parse(it) }
@@ -207,6 +213,9 @@ object TrackMediaItemMapper {
             streamUrlOverride = extras?.getString(EXTRA_STREAM_OVERRIDE),
             lyricsUrlOverride = extras?.getString(EXTRA_LYRICS_OVERRIDE),
             isLiveStream = extras?.getBoolean(EXTRA_IS_LIVE, false) ?: false,
+            isVerified = extras?.getBoolean(EXTRA_IS_VERIFIED, false) ?: false,
+            albumName = extras?.getString(EXTRA_ALBUM_NAME)?.takeIf { it.isNotBlank() },
+            isPreview = extras?.getBoolean(EXTRA_IS_PREVIEW, false) ?: false,
         )
     }
 }

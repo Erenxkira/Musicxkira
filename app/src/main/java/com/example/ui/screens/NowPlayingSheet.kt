@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -375,13 +376,27 @@ fun NowPlayingSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = track.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (track.isVerified) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Verified,
+                                        contentDescription = "Verified artist",
+                                        tint = glass.accentGlow.copy(alpha = 1f),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
                         }
                         AnimatedFavoriteButton(
                             isFavorite = isFavorite,
@@ -730,10 +745,14 @@ private fun TrackPlayerTab(
     val qualityLabel = remember(track, playbackState.audioFormat, isDownloaded) {
         val codec = playbackState.audioFormat.codec?.takeIf { it.isNotBlank() }
         val kbps = playbackState.audioFormat.bitrateKbps?.takeIf { it > 0 }?.let { "$it kbps" }
-        val src = if (isDownloaded) "Offline" else track.sourceName
+        val src = when {
+            isDownloaded -> "Offline"
+            track.isPreview -> "${track.sourceName} · 30s Preview"
+            else -> track.sourceName
+        }
         listOfNotNull(src, codec, kbps).joinToString(" · ")
     }
-    val canDownload = !track.isYouTube && !track.isLiveStream && track.sourceType != MusicSourceType.LOCAL
+    val canDownload = !track.isYouTube && !track.isLiveStream && !track.isPreview && track.sourceType != MusicSourceType.LOCAL
 
     Column(
         modifier = Modifier
@@ -922,14 +941,38 @@ private fun TrackPlayerTab(
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (track.isVerified) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = "Verified artist",
+                            tint = glass.accentGlow.copy(alpha = 1f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                if (!track.albumName.isNullOrBlank()) {
+                    Text(
+                        text = track.albumName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             if (canDownload) {

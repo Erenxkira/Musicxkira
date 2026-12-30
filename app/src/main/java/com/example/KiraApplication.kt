@@ -10,6 +10,7 @@ import com.example.data.api.NetworkModule
 import com.example.data.local.KiraDatabase
 import com.example.data.local.SettingsStore
 import com.example.data.repository.DownloadRepository
+import com.example.data.repository.ITunesRepository
 import com.example.data.repository.LibraryRepository
 import com.example.data.repository.LyricsRepository
 import com.example.data.repository.MusicRepository
@@ -22,6 +23,7 @@ class AppContainer(application: Application) {
     private val database: KiraDatabase = KiraDatabase.getInstance(application)
     val customSourceService: CustomSourceService = CustomSourceService()
     val musicRepository: MusicRepository = MusicRepository(NetworkModule.audiusApi)
+    val iTunesRepository: ITunesRepository = ITunesRepository(NetworkModule.iTunesApi)
     val youTubeRepository: YouTubeRepository = YouTubeRepository(NetworkModule.youTubeApi)
     val lyricsRepository: LyricsRepository = LyricsRepository(NetworkModule.lrcLibApi, customSourceService)
     val libraryRepository: LibraryRepository = LibraryRepository(database.libraryDao())

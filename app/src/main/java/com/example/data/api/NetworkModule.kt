@@ -15,9 +15,16 @@ object NetworkModule {
     }
 
     private val audiusClient: OkHttpClient by lazy {
+        val dispatcher = okhttp3.Dispatcher().apply {
+            maxRequests = 24
+            maxRequestsPerHost = 12
+        }
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .dispatcher(dispatcher)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .followRedirects(true)
             .followSslRedirects(true)
             .addInterceptor { chain ->
@@ -83,6 +90,37 @@ object NetworkModule {
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(YouTubeApi::class.java)
+    }
+
+    private val iTunesClient: OkHttpClient by lazy {
+        val dispatcher = okhttp3.Dispatcher().apply {
+            maxRequests = 24
+            maxRequestsPerHost = 12
+        }
+        OkHttpClient.Builder()
+            .dispatcher(dispatcher)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .followRedirects(true)
+            .addInterceptor { chain ->
+                val request = chain.request().newBuilder()
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "KiraTune/1.0 (Android)")
+                    .build()
+                chain.proceed(request)
+            }
+            .build()
+    }
+
+    val iTunesApi: ITunesApi by lazy {
+        Retrofit.Builder()
+            .baseUrl(ITunesApi.BASE_URL)
+            .client(iTunesClient)
+            .addConverterFactory(MoshiConverterFactory.create(moshi))
+            .build()
+            .create(ITunesApi::class.java)
     }
 
     val downloadClient: OkHttpClient by lazy {

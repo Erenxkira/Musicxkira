@@ -37,134 +37,248 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 class MusicRepository(private val audiusApi: AudiusApi) {
-    suspend fun getTrendingTracks(
+    private data class CacheEntry<T>(val data: T, val timestampMs: Long)
+
+    private val trendingCache = ConcurrentHashMap<String, CacheEntry<List<Track>>>()
+    private val searchCache = ConcurrentHashMap<String, CacheEntry<List<Track>>>()
+    private val artistsCache = ConcurrentHashMap<String, CacheEntry<List<ArtistItem>>>()
+
+    private fun trendingKey(genre: String?, timeframe: TrendingTimeframe): String {
+        val g = genre?.takeIf { it.isNotBlank() && it != "All" } ?: "All"
+        return "$g|${timeframe.apiValue}"
+    }
+
+    fun peekCachedTrending(genre: String?, timeframe: TrendingTimeframe): List<Track>? {
+        val entry = trendingCache[trendingKey(genre, timeframe)] ?: return null
+        return if (System.currentTimeMillis() - entry.timestampMs < TRENDING_TTL_MS && entry.data.isNotEmpty()) {
+            entry.data
+        } else null
+    }
+
+    /**
+     * Fast initial fetch (~100ms for standard trending via Cloudflare-cached endpoint).
+     * Never blocks on slow secondary pages or Indian mix searches.
+     */
+    suspend fun getTrendingFast(
         genre: String?,
         timeframe: TrendingTimeframe,
     ): Result<List<Track>> = withContext(Dispatchers.IO) {
+        val key = trendingKey(genre, timeframe)
+        peekCachedTrending(genre, timeframe)?.let { cached ->
+            return@withContext Result.success(cached)
+        }
         runCatching {
             val cleanGenre = genre?.takeIf { it.isNotBlank() && it != "All" }
             if (cleanGenre != null && cleanGenre in com.example.data.model.INDIAN_GENRE_FILTERS) {
-                val queries = indianQueriesForGenre(cleanGenre)
+                val queries = indianQueriesForGenre(cleanGenre).take(2)
                 val batches = coroutineScope {
                     queries.map { q ->
                         async {
-                            runCatching {
-                                audiusApi.searchTracks(query = q, limit = 50, offset = 0)
-                                    .data.orEmpty()
-                                    .mapNotNull { it.toDomain() }
-                            }.getOrDefault(emptyList())
+                            withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                                runCatching {
+                                    audiusApi.searchTracks(query = q, limit = 30, offset = 0)
+                                        .data.orEmpty()
+                                        .mapNotNull { it.toDomain() }
+                                }.getOrDefault(emptyList())
+                            }.orEmpty()
                         }
                     }.awaitAll()
                 }
-                return@runCatching batches.flatten().distinctBy { it.id }
+                val merged = rankAndDiversifyAudius(batches.flatten(), maxPerArtist = 2)
+                if (merged.isNotEmpty()) {
+                    trendingCache[key] = CacheEntry(merged, System.currentTimeMillis())
+                }
+                return@runCatching merged
             }
 
-            val page1Deferred = coroutineScope {
-                val p1 = async {
-                    audiusApi.getTrendingTracks(
-                        genre = cleanGenre,
-                        time = timeframe.apiValue,
-                        limit = 50,
-                        offset = 0,
-                    ).data.orEmpty().mapNotNull { it.toDomain() }
-                }
-                val p2 = async {
-                    runCatching {
-                        audiusApi.getTrendingTracks(
-                            genre = cleanGenre,
-                            time = timeframe.apiValue,
-                            limit = 50,
-                            offset = 50,
-                        ).data.orEmpty().mapNotNull { it.toDomain() }
-                    }.getOrDefault(emptyList())
-                }
-                val indianMix = if (cleanGenre == null) {
-                    async {
-                        runCatching {
-                            val bolly = audiusApi.searchTracks(query = "Bollywood Hindi", limit = 25).data.orEmpty().mapNotNull { it.toDomain() }
-                            val punjabi = audiusApi.searchTracks(query = "Punjabi", limit = 25).data.orEmpty().mapNotNull { it.toDomain() }
-                            bolly + punjabi
-                        }.getOrDefault(emptyList())
-                    }
-                } else null
-                buildList {
-                    addAll(p1.await())
-                    if (indianMix != null) {
-                        addAll(indianMix.await())
-                    }
-                    addAll(p2.await())
-                }
+            // Primary fast page (cached by Audius edge CDN)
+            val rawFast = audiusApi.getTrendingTracks(
+                genre = cleanGenre,
+                time = timeframe.apiValue,
+                limit = 40,
+                offset = 0,
+            ).data.orEmpty().mapNotNull { it.toDomain() }
+            val fastTracks = rankAndDiversifyAudius(rawFast, maxPerArtist = 2)
+
+            if (fastTracks.isNotEmpty()) {
+                trendingCache[key] = CacheEntry(fastTracks, System.currentTimeMillis())
             }
-            page1Deferred.distinctBy { it.id }
+            fastTracks
         }.onFailure { if (it is CancellationException) throw it }
     }
 
-    suspend fun searchTracks(query: String, limit: Int = 50, offset: Int = 0): Result<List<Track>> =
+    /**
+     * Background enrichment: loads page 2 (offset=40) and Indian Bollywood/Punjabi highlights
+     * with strict timeouts so slow discovery nodes never delay initial UI paint.
+     */
+    suspend fun getTrendingExtra(
+        genre: String?,
+        timeframe: TrendingTimeframe,
+    ): List<Track> = withContext(Dispatchers.IO) {
+        val cleanGenre = genre?.takeIf { it.isNotBlank() && it != "All" }
+        val key = trendingKey(genre, timeframe)
+        val extra = if (cleanGenre != null && cleanGenre in com.example.data.model.INDIAN_GENRE_FILTERS) {
+            val thirdQuery = indianQueriesForGenre(cleanGenre).getOrNull(2) ?: return@withContext emptyList()
+            withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                runCatching {
+                    audiusApi.searchTracks(query = thirdQuery, limit = 30, offset = 0)
+                        .data.orEmpty()
+                        .mapNotNull { it.toDomain() }
+                }.getOrDefault(emptyList())
+            }.orEmpty()
+        } else {
+            coroutineScope {
+                val p2 = async {
+                    withTimeoutOrNull(EXTRA_TIMEOUT_MS) {
+                        runCatching {
+                            audiusApi.getTrendingTracks(
+                                genre = cleanGenre,
+                                time = timeframe.apiValue,
+                                limit = 50,
+                                offset = 40,
+                            ).data.orEmpty().mapNotNull { it.toDomain() }
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                val bolly = if (cleanGenre == null) {
+                    async {
+                        withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                            runCatching {
+                                audiusApi.searchTracks(query = "Bollywood Hindi", limit = 25)
+                                    .data.orEmpty().mapNotNull { it.toDomain() }
+                            }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    }
+                } else null
+                val punjabi = if (cleanGenre == null) {
+                    async {
+                        withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                            runCatching {
+                                audiusApi.searchTracks(query = "Punjabi", limit = 25)
+                                    .data.orEmpty().mapNotNull { it.toDomain() }
+                            }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    }
+                } else null
+
+                buildList {
+                    if (bolly != null) addAll(bolly.await())
+                    if (punjabi != null) addAll(punjabi.await())
+                    addAll(p2.await())
+                }
+            }
+        }
+        val cleanExtra = rankAndDiversifyAudius(extra, maxPerArtist = 2)
+        if (cleanExtra.isNotEmpty()) {
+            val existing = trendingCache[key]?.data.orEmpty()
+            val merged = rankAndDiversifyAudius(existing + cleanExtra, maxPerArtist = 2)
+            trendingCache[key] = CacheEntry(merged, System.currentTimeMillis())
+        }
+        cleanExtra
+    }
+
+    suspend fun getTrendingTracks(
+        genre: String?,
+        timeframe: TrendingTimeframe,
+    ): Result<List<Track>> = getTrendingFast(genre, timeframe).mapCatching { base ->
+        val extra = getTrendingExtra(genre, timeframe)
+        rankAndDiversifyAudius(base + extra, maxPerArtist = 2)
+    }
+
+    suspend fun searchTracks(query: String, limit: Int = 40, offset: Int = 0): Result<List<Track>> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
+            val key = "${trimmed.lowercase()}|$limit|$offset"
+            searchCache[key]?.let { entry ->
+                if (System.currentTimeMillis() - entry.timestampMs < SEARCH_TTL_MS && entry.data.isNotEmpty()) {
+                    return@withContext Result.success(entry.data)
+                }
+            }
             runCatching {
                 val response = audiusApi.searchTracks(query = trimmed, limit = limit, offset = offset)
-                response.data.orEmpty().mapNotNull { it.toDomain() }.distinctBy { it.id }
+                val items = rankAndDiversifyAudius(
+                    response.data.orEmpty().mapNotNull { it.toDomain() },
+                    maxPerArtist = 3,
+                )
+                if (items.isNotEmpty()) {
+                    searchCache[key] = CacheEntry(items, System.currentTimeMillis())
+                }
+                items
             }.onFailure { if (it is CancellationException) throw it }
         }
 
+    private fun rankAndDiversifyAudius(tracks: List<Track>, maxPerArtist: Int): List<Track> {
+        val ranked = tracks
+            .distinctBy { it.id }
+            .sortedWith(
+                compareByDescending<Track> { it.isVerified }
+                    .thenByDescending { it.artworkSmallUrl != null || it.artworkUrl != null }
+                    .thenByDescending { it.playCount + it.favoriteCount * 5L }
+            )
+        return diversifyByArtist(ranked, maxPerArtist = maxPerArtist)
+    }
+
     suspend fun getPopularArtists(regionFilter: String = "All"): Result<List<ArtistItem>> =
         withContext(Dispatchers.IO) {
+            artistsCache[regionFilter]?.let { entry ->
+                if (System.currentTimeMillis() - entry.timestampMs < ARTISTS_TTL_MS && entry.data.isNotEmpty()) {
+                    return@withContext Result.success(entry.data)
+                }
+            }
             runCatching {
                 val seen = LinkedHashMap<String, ArtistItem>()
                 val indianQueries = when (regionFilter) {
-                    "Bollywood" -> listOf("Arijit Singh", "A. R. Rahman", "Shreya Ghoshal", "Pritam", "Atif Aslam", "Sonu Nigam", "Sunidhi Chauhan", "Jubin Nautiyal", "Vishal-Shekhar", "Armaan Malik")
-                    "Punjabi" -> listOf("Diljit Dosanjh", "AP Dhillon", "Karan Aujla", "Sidhu Moose Wala", "Shubh", "Badshah", "Harrdy Sandhu", "Guru Randhawa")
-                    "South" -> listOf("Anirudh", "A. R. Rahman", "Yuvan Shankar Raja", "Devi Sri Prasad", "Ilaiyaraaja", "Sid Sriram", "Thaman S")
-                    "Indie" -> listOf("Prateek Kuhad", "Ritviz", "Anuv Jain", "When Chai Met Toast", "Divine", "Nuclea", "Lifafa")
-                    "Indian" -> com.example.data.model.INDIA_FEATURED_ARTIST_QUERIES
+                    "Bollywood" -> listOf("Arijit Singh", "A. R. Rahman", "Shreya Ghoshal", "Pritam", "Atif Aslam", "Sonu Nigam")
+                    "Punjabi" -> listOf("Diljit Dosanjh", "AP Dhillon", "Karan Aujla", "Sidhu Moose Wala", "Shubh", "Badshah")
+                    "South" -> listOf("Anirudh", "A. R. Rahman", "Yuvan Shankar Raja", "Devi Sri Prasad", "Ilaiyaraaja", "Sid Sriram")
+                    "Indie" -> listOf("Prateek Kuhad", "Ritviz", "Anuv Jain", "When Chai Met Toast", "Divine", "Lifafa")
+                    "Indian" -> com.example.data.model.INDIA_FEATURED_ARTIST_QUERIES.take(10)
                     "Global" -> emptyList()
-                    else -> com.example.data.model.INDIA_FEATURED_ARTIST_QUERIES.take(12)
+                    else -> com.example.data.model.INDIA_FEATURED_ARTIST_QUERIES.take(6)
                 }
 
                 coroutineScope {
                     val globalDef = if (regionFilter == "All" || regionFilter == "Global") {
                         async {
-                            runCatching {
-                                audiusApi.getTrendingTracks(
-                                    genre = null,
-                                    time = "allTime",
-                                    limit = 50,
-                                ).data.orEmpty()
-                            }.getOrDefault(emptyList())
+                            withTimeoutOrNull(EXTRA_TIMEOUT_MS) {
+                                runCatching {
+                                    audiusApi.getTrendingTracks(
+                                        genre = null,
+                                        time = "allTime",
+                                        limit = 50,
+                                    ).data.orEmpty()
+                                }.getOrDefault(emptyList())
+                            }.orEmpty()
                         }
                     } else null
 
                     val indianDefs = indianQueries.map { q ->
                         async {
-                            runCatching {
-                                audiusApi.searchUsers(query = q, limit = 3)
-                                    .data.orEmpty()
-                                    .mapNotNull { it.toArtistItem() }
-                            }.getOrDefault(emptyList())
+                            withTimeoutOrNull(SEARCH_TIMEOUT_MS) {
+                                runCatching {
+                                    audiusApi.searchUsers(query = q, limit = 3)
+                                        .data.orEmpty()
+                                        .mapNotNull { it.toArtistItem() }
+                                }.getOrDefault(emptyList())
+                            }.orEmpty()
                         }
                     }
 
-                    // Interleave Indian featured artists first so Indian music fans see them right away
+                    // Show fast global trending artists immediately alongside whatever Indian artist searches returned in time
                     val indianResults = indianDefs.awaitAll()
                     indianResults.forEach { list ->
                         list.firstOrNull()?.let { artist ->
                             if (!seen.containsKey(artist.id)) seen[artist.id] = artist
                         }
                     }
-                    indianResults.forEach { list ->
-                        list.drop(1).forEach { artist ->
-                            if (!seen.containsKey(artist.id)) seen[artist.id] = artist
-                        }
-                    }
-
                     globalDef?.await()?.forEach { dto ->
                         val trackArt = dto.artwork?.size480?.takeIf { it.isNotBlank() }
                             ?: dto.artwork?.size1000?.takeIf { it.isNotBlank() }
@@ -174,8 +288,17 @@ class MusicRepository(private val audiusApi: AudiusApi) {
                             seen[artist.id] = artist
                         }
                     }
+                    indianResults.forEach { list ->
+                        list.drop(1).forEach { artist ->
+                            if (!seen.containsKey(artist.id)) seen[artist.id] = artist
+                        }
+                    }
                 }
-                seen.values.toList()
+                val resultList = seen.values.toList()
+                if (resultList.isNotEmpty()) {
+                    artistsCache[regionFilter] = CacheEntry(resultList, System.currentTimeMillis())
+                }
+                resultList
             }.onFailure { if (it is CancellationException) throw it }
         }
 
@@ -183,7 +306,7 @@ class MusicRepository(private val audiusApi: AudiusApi) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
         runCatching {
-            val response = audiusApi.searchUsers(query = trimmed, limit = 30)
+            val response = audiusApi.searchUsers(query = trimmed, limit = 25)
             response.data.orEmpty()
                 .mapNotNull { it.toArtistItem() }
                 .distinctBy { it.id }
@@ -200,6 +323,14 @@ class MusicRepository(private val audiusApi: AudiusApi) {
         "Sufi" -> listOf("Sufi", "Qawwali", "Atif Aslam")
         "Desi Hip-Hop" -> listOf("Desi hip hop", "Indian rap", "Divine")
         else -> listOf(genre)
+    }
+
+    companion object {
+        private const val TRENDING_TTL_MS = 3 * 60 * 1000L
+        private const val SEARCH_TTL_MS = 2 * 60 * 1000L
+        private const val ARTISTS_TTL_MS = 5 * 60 * 1000L
+        private const val SEARCH_TIMEOUT_MS = 4_500L
+        private const val EXTRA_TIMEOUT_MS = 5_000L
     }
 }
 

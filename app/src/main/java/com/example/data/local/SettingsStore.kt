@@ -113,6 +113,7 @@ class SettingsStore(private val context: Context) {
 
         // Sources & Priority
         val audiusEnabled = booleanPreferencesKey("audius_enabled")
+        val itunesEnabled = booleanPreferencesKey("itunes_enabled")
         val localFilesEnabled = booleanPreferencesKey("local_files_enabled")
         val youtubeEnabled = booleanPreferencesKey("youtube_enabled")
         val youtubeApiKey = stringPreferencesKey("youtube_api_key")
@@ -192,6 +193,7 @@ class SettingsStore(private val context: Context) {
         equalizerPreset = prefs[Keys.equalizerPreset] ?: "Flat",
         equalizerBandLevelsCsv = prefs[Keys.equalizerBandLevelsCsv].orEmpty(),
         audiusEnabled = prefs[Keys.audiusEnabled] ?: true,
+        itunesEnabled = prefs[Keys.itunesEnabled] ?: true,
         localFilesEnabled = prefs[Keys.localFilesEnabled] ?: true,
         youtubeEnabled = prefs[Keys.youtubeEnabled] ?: false,
         youtubeApiKey = prefs[Keys.youtubeApiKey].orEmpty(),
@@ -286,6 +288,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.equalizerPreset] = next.equalizerPreset
             prefs[Keys.equalizerBandLevelsCsv] = next.equalizerBandLevelsCsv
             prefs[Keys.audiusEnabled] = next.audiusEnabled
+            prefs[Keys.itunesEnabled] = next.itunesEnabled
             prefs[Keys.localFilesEnabled] = next.localFilesEnabled
             prefs[Keys.youtubeEnabled] = next.youtubeEnabled
             prefs[Keys.youtubeApiKey] = next.youtubeApiKey.trim()
@@ -298,6 +301,7 @@ class SettingsStore(private val context: Context) {
         update { current ->
             AppSettings(
                 audiusEnabled = current.audiusEnabled,
+                itunesEnabled = current.itunesEnabled,
                 localFilesEnabled = current.localFilesEnabled,
                 youtubeEnabled = current.youtubeEnabled,
                 youtubeApiKey = current.youtubeApiKey,

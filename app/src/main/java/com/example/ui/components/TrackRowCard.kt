@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,7 +62,7 @@ fun TrackRowCard(
     removeContentDescription: String? = null,
 ) {
     val glass = LocalGlassTokens.current
-    val canDownload = !track.isYouTube && !track.isLiveStream && track.sourceType != MusicSourceType.LOCAL
+    val canDownload = !track.isYouTube && !track.isLiveStream && !track.isPreview && track.sourceType != MusicSourceType.LOCAL
 
     GlassPanel(
         modifier = modifier
@@ -128,7 +129,7 @@ fun TrackRowCard(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = track.artist,
@@ -139,9 +140,18 @@ fun TrackRowCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (track.isVerified) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = "Verified artist",
+                            tint = glass.accentGlow.copy(alpha = 1f),
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
                     if (track.isLiveStream || track.durationSeconds > 0) {
                         Box(
                             modifier = Modifier
+                                .padding(horizontal = 2.dp)
                                 .size(3.dp)
                                 .background(
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
@@ -149,10 +159,10 @@ fun TrackRowCard(
                                 )
                         )
                         Text(
-                            text = track.formattedDuration,
+                            text = if (track.isPreview) "Preview" else track.formattedDuration,
                             style = TabularTimestampStyle,
-                            color = if (track.isLiveStream) {
-                                glass.accentGlow
+                            color = if (track.isLiveStream || track.isPreview) {
+                                glass.accentGlow.copy(alpha = 1f)
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
@@ -175,7 +185,11 @@ fun TrackRowCard(
                             .padding(horizontal = 7.dp, vertical = 1.5.dp),
                     ) {
                         Text(
-                            text = if (isDownloaded) stringResource(R.string.badge_offline) else track.sourceName,
+                            text = when {
+                                isDownloaded -> stringResource(R.string.badge_offline)
+                                track.isPreview -> "${track.sourceName} · 30s"
+                                else -> track.sourceName
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                             ),
@@ -183,6 +197,17 @@ fun TrackRowCard(
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (!track.albumName.isNullOrBlank()) {
+                        Text(
+                            text = track.albumName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
                 }

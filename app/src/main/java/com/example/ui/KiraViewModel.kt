@@ -18,6 +18,7 @@ import com.example.data.model.SourceTestResult
 import com.example.data.model.Track
 import com.example.data.model.TrendingTimeframe
 import com.example.data.repository.DownloadProgress
+import com.example.data.repository.diversifyByArtist
 import com.example.playback.AudioEffectsBridge
 import com.example.playback.AudioEffectsConfig
 import com.example.playback.AudioEffectsStatus
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface TrackListUiState {
     data object Loading : TrackListUiState
@@ -95,6 +97,7 @@ class KiraViewModel(
     private val container: AppContainer,
 ) : ViewModel() {
     private val musicRepository = container.musicRepository
+    private val iTunesRepository = container.iTunesRepository
     private val youTubeRepository = container.youTubeRepository
     private val lyricsRepository = container.lyricsRepository
     private val libraryRepository = container.libraryRepository
@@ -130,9 +133,16 @@ class KiraViewModel(
         customSourcesFlow,
         localTracks,
     ) { currentSettings, custom, locals ->
+        val builtInItunes = MusicSourceItem(
+            id = AppSettings.BUILTIN_ITUNES_ID,
+            name = "iTunes (Original Albums · 30s)",
+            type = MusicSourceType.ITUNES,
+            isEnabled = currentSettings.itunesEnabled,
+            isBuiltIn = true,
+        )
         val builtInAudius = MusicSourceItem(
             id = AppSettings.BUILTIN_AUDIUS_ID,
-            name = "Audius",
+            name = "Audius (Full Streams)",
             type = MusicSourceType.AUDIUS,
             isEnabled = currentSettings.audiusEnabled,
             isBuiltIn = true,
@@ -152,7 +162,7 @@ class KiraViewModel(
             isBuiltIn = true,
             trackCount = locals.size,
         )
-        val rawList = listOf(builtInAudius, builtInYouTube, builtInLocal) + custom
+        val rawList = listOf(builtInItunes, builtInAudius, builtInYouTube, builtInLocal) + custom
         val orderList = currentSettings.sourceOrderCsv
             .split(",")
             .map { it.trim() }
@@ -226,7 +236,6 @@ class KiraViewModel(
         observeCurrentTrackForLyrics()
         observeSourcesAndRefresh()
         observeRecentlyPlayed()
-        loadPopularArtists()
     }
 
     private fun observeOnboardingPrefs() {
@@ -239,6 +248,12 @@ class KiraViewModel(
                         onboardingCompleted = prefs.onboardingCompleted,
                         favoriteArtists = prefs.favoriteArtists,
                     )
+                }
+                if (!prefs.onboardingCompleted &&
+                    _onboardingState.value.artistsCatalog.isEmpty() &&
+                    !_onboardingState.value.isLoadingArtists
+                ) {
+                    loadPopularArtists()
                 }
                 _homeState.update { it.copy(favoriteArtists = prefs.favoriteArtists) }
                 if (prefs.favoriteArtists != prevArtists && prefs.favoriteArtists.isNotEmpty()) {
@@ -295,24 +310,49 @@ class KiraViewModel(
                     selectedRegionFilter = regionFilter,
                 )
             }
-            musicRepository.getPopularArtists(regionFilter = regionFilter)
-                .onSuccess { artists ->
+            coroutineScope {
+                val itunesDef = async {
+                    iTunesRepository.getFeaturedArtists(regionFilter = regionFilter)
+                        .getOrDefault(emptyList())
+                }
+                val audiusDef = async {
+                    musicRepository.getPopularArtists(regionFilter = regionFilter)
+                        .getOrDefault(emptyList())
+                        .filter { it.isVerified }
+                }
+                val itunesArtists = itunesDef.await()
+                val audiusVerified = audiusDef.await()
+                val merged = (itunesArtists + audiusVerified).distinctBy { it.name.lowercase() }
+                if (merged.isNotEmpty()) {
                     _onboardingState.update {
                         it.copy(
-                            artistsCatalog = artists,
+                            artistsCatalog = merged,
                             isLoadingArtists = false,
                             artistError = null,
                         )
                     }
+                } else {
+                    // Fallback to full Audius catalog if iTunes is unreachable
+                    musicRepository.getPopularArtists(regionFilter = regionFilter)
+                        .onSuccess { artists ->
+                            _onboardingState.update {
+                                it.copy(
+                                    artistsCatalog = artists,
+                                    isLoadingArtists = false,
+                                    artistError = null,
+                                )
+                            }
+                        }
+                        .onFailure { err ->
+                            _onboardingState.update {
+                                it.copy(
+                                    isLoadingArtists = false,
+                                    artistError = err.localizedMessage ?: "Please check your connection and retry.",
+                                )
+                            }
+                        }
                 }
-                .onFailure { err ->
-                    _onboardingState.update {
-                        it.copy(
-                            isLoadingArtists = false,
-                            artistError = err.localizedMessage ?: "Please check your connection and retry.",
-                        )
-                    }
-                }
+            }
         }
     }
 
@@ -329,17 +369,32 @@ class KiraViewModel(
         _onboardingState.update { it.copy(isSearchingArtists = true) }
         artistSearchJob = viewModelScope.launch {
             delay(300L)
-            musicRepository.searchArtists(trimmed)
-                .onSuccess { results ->
-                    _onboardingState.update {
-                        it.copy(artistSearchResults = results, isSearchingArtists = false)
-                    }
+            coroutineScope {
+                val itunesDef = async {
+                    runCatching {
+                        iTunesRepository.searchTracks(trimmed, limit = 10)
+                            .getOrDefault(emptyList())
+                            .map { t ->
+                                val cleanArtist = t.artist.split(",", "&").firstOrNull()?.trim().orEmpty().ifBlank { t.artist }
+                                ArtistItem(
+                                    id = "itunes_artist_${cleanArtist.lowercase().hashCode()}",
+                                    name = cleanArtist,
+                                    handle = cleanArtist,
+                                    photoUrl = t.artworkUrl ?: t.artworkSmallUrl,
+                                    isVerified = true,
+                                )
+                            }
+                    }.getOrDefault(emptyList())
                 }
-                .onFailure {
-                    _onboardingState.update {
-                        it.copy(artistSearchResults = emptyList(), isSearchingArtists = false)
-                    }
+                val audiusDef = async {
+                    musicRepository.searchArtists(trimmed).getOrDefault(emptyList())
                 }
+                val combined = (itunesDef.await() + audiusDef.await())
+                    .distinctBy { it.name.lowercase() }
+                _onboardingState.update {
+                    it.copy(artistSearchResults = combined, isSearchingArtists = false)
+                }
+            }
         }
     }
 
@@ -466,28 +521,52 @@ class KiraViewModel(
 
     fun loadRecommendationsForArtists(artists: List<ArtistItem>) {
         recommendedJob?.cancel()
-        if (artists.isEmpty()) {
+        val recentArtistNames = recentlyPlayed.value
+            .map { it.artist.split(",", "&").firstOrNull()?.trim().orEmpty() }
+            .filter { it.isNotBlank() }
+        val likedArtistNames = favorites.value
+            .map { it.artist.split(",", "&").firstOrNull()?.trim().orEmpty() }
+            .filter { it.isNotBlank() }
+        val seedNames = (artists.map { it.name } + recentArtistNames + likedArtistNames)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+            .take(6)
+
+        if (seedNames.isEmpty()) {
             _homeState.update { it.copy(recommendedTracks = emptyList()) }
             return
         }
-        val queryArtists = artists.take(12)
+        val itunesOn = settings.value.itunesEnabled
+        val audiusOn = settings.value.audiusEnabled
         recommendedJob = viewModelScope.launch {
+            // Yield briefly so the primary Home trending feed always gets first bandwidth on cold launch
+            delay(350L)
             val pickedBuckets = coroutineScope {
-                queryArtists.map { artist ->
+                seedNames.map { artistName ->
                     async {
-                        val tracks = musicRepository.searchTracks(artist.name, limit = 30)
-                            .getOrDefault(emptyList())
-                        val needle = artist.name.lowercase()
-                        val handleNeedle = artist.handle.lowercase()
-                        val exactMatches = tracks.filter { t ->
-                            t.artist.lowercase().contains(needle) ||
-                                (handleNeedle.isNotBlank() && t.artistHandle.lowercase().contains(handleNeedle))
-                        }
-                        if (exactMatches.isNotEmpty()) exactMatches.take(10) else tracks.take(6)
+                        val itunesTracks = if (itunesOn) {
+                            withTimeoutOrNull(4_500L) {
+                                iTunesRepository.searchTracks(artistName, limit = 12)
+                                    .getOrDefault(emptyList())
+                            }.orEmpty()
+                        } else emptyList()
+                        val audiusTracks = if (audiusOn) {
+                            withTimeoutOrNull(4_500L) {
+                                musicRepository.searchTracks(artistName, limit = 12)
+                                    .getOrDefault(emptyList())
+                                    .filter { it.isVerified }
+                            }.orEmpty()
+                        } else emptyList()
+                        val needle = artistName.lowercase()
+                        val merged = (itunesTracks + audiusTracks)
+                            .filter { it.artist.lowercase().contains(needle) }
+                            .ifEmpty { itunesTracks + audiusTracks }
+                        diversifyByArtist(merged, maxPerArtist = 3).take(8)
                     }
                 }.awaitAll()
             }
-            // Interleave round-robin across selected artists so feed feels balanced and full
+            // Interleave round-robin across selected/listened artists so feed feels balanced and personal
             val interleaved = mutableListOf<Track>()
             val seen = HashSet<String>()
             val maxDepth = pickedBuckets.maxOfOrNull { it.size } ?: 0
@@ -496,12 +575,12 @@ class KiraViewModel(
                     val candidate = bucket.getOrNull(depth) ?: continue
                     if (seen.add(candidate.id)) {
                         interleaved.add(candidate)
-                        if (interleaved.size >= 80) break
+                        if (interleaved.size >= 60) break
                     }
                 }
-                if (interleaved.size >= 80) break
+                if (interleaved.size >= 60) break
             }
-            _homeState.update { it.copy(recommendedTracks = interleaved) }
+            _homeState.update { it.copy(recommendedTracks = diversifyByArtist(interleaved, maxPerArtist = 2)) }
         }
     }
 
@@ -624,69 +703,139 @@ class KiraViewModel(
             return
         }
 
+        val itunesEnabled = enabledSources.any { it.id == AppSettings.BUILTIN_ITUNES_ID }
         val audiusEnabled = enabledSources.any { it.id == AppSettings.BUILTIN_AUDIUS_ID }
         val youtubeEnabled = enabledSources.any { it.id == AppSettings.BUILTIN_YOUTUBE_ID }
         val localEnabled = enabledSources.any { it.id == AppSettings.BUILTIN_LOCAL_ID }
         val customEnabled = enabledSources.filter { !it.isBuiltIn }
         val ytApiKey = settings.value.youtubeApiKey
 
-        _homeState.update { it.copy(tracksState = TrackListUiState.Loading, sourceNotice = null) }
+        // Show cached tracks instantaneously when available (iTunes + Audius)
+        val cachedItunes = if (itunesEnabled) iTunesRepository.peekTopTracks(genre) else null
+        val cachedAudius = if (audiusEnabled) musicRepository.peekCachedTrending(genre = genre, timeframe = timeframe) else null
+        val cachedCombined = diversifyByArtist((cachedItunes.orEmpty() + cachedAudius.orEmpty()).distinctBy { it.id }, maxPerArtist = 2)
+
+        if (cachedCombined.isNotEmpty()) {
+            _homeState.update {
+                it.copy(tracksState = TrackListUiState.Success(cachedCombined), sourceNotice = null)
+            }
+        } else {
+            _homeState.update { it.copy(tracksState = TrackListUiState.Loading, sourceNotice = null) }
+        }
 
         trendingJob = viewModelScope.launch {
+            var itunesError: String? = null
             var audiusError: String? = null
             var youtubeError: String? = null
-            val buckets = mutableMapOf<String, List<Track>>()
+            val buckets = java.util.concurrent.ConcurrentHashMap<String, List<Track>>()
+
+            if (localEnabled) {
+                val filteredLocals = localTracks.value.filter {
+                    genre == "All" || it.genre.equals(genre, ignoreCase = true)
+                }
+                buckets[AppSettings.BUILTIN_LOCAL_ID] =
+                    if (genre == "All") localTracks.value else filteredLocals
+            }
+
+            fun buildOrderedTracks(): List<Track> {
+                val ordered = buildList {
+                    if (itunesEnabled) buckets[AppSettings.BUILTIN_ITUNES_ID]?.let { addAll(it) }
+                    buckets[defaultSourceId]?.let { if (defaultSourceId != AppSettings.BUILTIN_ITUNES_ID) addAll(it) }
+                    currentSources.forEach { src ->
+                        if (src.id != defaultSourceId && src.id != AppSettings.BUILTIN_ITUNES_ID) {
+                            buckets[src.id]?.let { addAll(it) }
+                        }
+                    }
+                }.distinctBy { it.id }
+                return diversifyByArtist(ordered, maxPerArtist = 2)
+            }
+
+            fun publishIfNonEmpty() {
+                val ordered = buildOrderedTracks()
+                if (ordered.isNotEmpty()) {
+                    _homeState.update {
+                        it.copy(
+                            tracksState = TrackListUiState.Success(ordered),
+                            sourceNotice = youtubeError,
+                        )
+                    }
+                }
+            }
 
             coroutineScope {
-                val audiusDeferred = if (audiusEnabled) {
-                    async {
-                        musicRepository.getTrendingTracks(genre = genre, timeframe = timeframe)
+                val itunesJob = if (itunesEnabled) {
+                    launch {
+                        iTunesRepository.getTopTracks(genre)
+                            .onSuccess { list ->
+                                if (list.isNotEmpty()) {
+                                    buckets[AppSettings.BUILTIN_ITUNES_ID] = list
+                                    publishIfNonEmpty()
+                                }
+                            }
+                            .onFailure { itunesError = it.localizedMessage }
+                    }
+                } else null
+
+                val audiusFastJob = if (audiusEnabled) {
+                    launch {
+                        musicRepository.getTrendingFast(genre = genre, timeframe = timeframe)
+                            .onSuccess { fastList ->
+                                if (fastList.isNotEmpty()) {
+                                    buckets[AppSettings.BUILTIN_AUDIUS_ID] = fastList
+                                    publishIfNonEmpty()
+                                }
+                            }
                             .onFailure { audiusError = it.localizedMessage }
-                            .getOrDefault(emptyList())
+
+                        // Enrich quietly in background (page 2 + Bollywood/Punjabi mix) without blocking first paint
+                        val extraList = musicRepository.getTrendingExtra(genre = genre, timeframe = timeframe)
+                        if (extraList.isNotEmpty()) {
+                            val current = buckets[AppSettings.BUILTIN_AUDIUS_ID].orEmpty()
+                            buckets[AppSettings.BUILTIN_AUDIUS_ID] = diversifyByArtist(
+                                (current + extraList).distinctBy { it.id },
+                                maxPerArtist = 2,
+                            )
+                            publishIfNonEmpty()
+                        }
                     }
                 } else null
 
-                val youtubeDeferred = if (youtubeEnabled) {
-                    async {
-                        youTubeRepository.getTrendingMusicVideos(ytApiKey)
-                            .onFailure { youtubeError = it.localizedMessage }
-                            .getOrDefault(emptyList())
+                val youtubeJob = if (youtubeEnabled) {
+                    launch {
+                        withTimeoutOrNull(7_000L) {
+                            youTubeRepository.getTrendingMusicVideos(ytApiKey)
+                                .onSuccess { list ->
+                                    if (list.isNotEmpty()) {
+                                        buckets[AppSettings.BUILTIN_YOUTUBE_ID] = list
+                                        publishIfNonEmpty()
+                                    }
+                                }
+                                .onFailure { youtubeError = it.localizedMessage }
+                        }
                     }
                 } else null
 
-                val customDeferreds = customEnabled.map { source ->
-                    source.id to async { sourcesRepository.loadTracksFromCustomSource(source) }
-                }
-
-                if (audiusDeferred != null) {
-                    buckets[AppSettings.BUILTIN_AUDIUS_ID] = audiusDeferred.await()
-                }
-                if (youtubeDeferred != null) {
-                    buckets[AppSettings.BUILTIN_YOUTUBE_ID] = youtubeDeferred.await()
-                }
-                if (localEnabled) {
-                    val filteredLocals = localTracks.value.filter {
-                        genre == "All" || it.genre.equals(genre, ignoreCase = true)
-                    }
-                    buckets[AppSettings.BUILTIN_LOCAL_ID] =
-                        if (genre == "All") localTracks.value else filteredLocals
-                }
-                customDeferreds.forEach { (id, def) ->
-                    buckets[id] = def.await()
-                }
-            }
-
-            // Order tracks with default source first, then user-configured priority order
-            val orderedTracks = buildList {
-                buckets[defaultSourceId]?.let { addAll(it) }
-                currentSources.forEach { src ->
-                    if (src.id != defaultSourceId) {
-                        buckets[src.id]?.let { addAll(it) }
+                val customJobs = customEnabled.map { source ->
+                    launch {
+                        val list = withTimeoutOrNull(7_000L) {
+                            sourcesRepository.loadTracksFromCustomSource(source)
+                        }.orEmpty()
+                        if (list.isNotEmpty()) {
+                            buckets[source.id] = list
+                            publishIfNonEmpty()
+                        }
                     }
                 }
+
+                publishIfNonEmpty()
+                itunesJob?.join()
+                audiusFastJob?.join()
+                youtubeJob?.join()
+                customJobs.forEach { it.join() }
             }
 
-            val firstError = youtubeError ?: audiusError
+            val orderedTracks = buildOrderedTracks()
+            val firstError = youtubeError ?: itunesError ?: audiusError
             _homeState.update {
                 it.copy(
                     tracksState = when {
@@ -743,6 +892,7 @@ class KiraViewModel(
         }
 
         val defaultSourceId = settings.value.defaultSourceId
+        val itunesEnabled = enabledSources.any { it.id == AppSettings.BUILTIN_ITUNES_ID }
         val audiusEnabled = enabledSources.any { it.id == AppSettings.BUILTIN_AUDIUS_ID }
         val youtubeEnabled = enabledSources.any { it.id == AppSettings.BUILTIN_YOUTUBE_ID }
         val localEnabled = enabledSources.any { it.id == AppSettings.BUILTIN_LOCAL_ID }
@@ -750,16 +900,27 @@ class KiraViewModel(
         val ytApiKey = settings.value.youtubeApiKey
         val needle = query.lowercase()
 
+        var itunesError: String? = null
         var audiusError: String? = null
         var youtubeError: String? = null
         val buckets = mutableMapOf<String, List<Track>>()
 
         coroutineScope {
+            val itunesDeferred = if (itunesEnabled) {
+                async {
+                    iTunesRepository.searchTracks(query, limit = 30)
+                        .onFailure { itunesError = it.localizedMessage }
+                        .getOrDefault(emptyList())
+                }
+            } else null
+
             val audiusDeferred = if (audiusEnabled) {
                 async {
-                    musicRepository.searchTracks(query)
-                        .onFailure { audiusError = it.localizedMessage }
-                        .getOrDefault(emptyList())
+                    withTimeoutOrNull(6_000L) {
+                        musicRepository.searchTracks(query)
+                            .onFailure { audiusError = it.localizedMessage }
+                            .getOrDefault(emptyList())
+                    }.orEmpty()
                 }
             } else null
 
@@ -782,6 +943,9 @@ class KiraViewModel(
                 }
             }
 
+            if (itunesDeferred != null) {
+                buckets[AppSettings.BUILTIN_ITUNES_ID] = itunesDeferred.await()
+            }
             if (audiusDeferred != null) {
                 buckets[AppSettings.BUILTIN_AUDIUS_ID] = audiusDeferred.await()
             }
@@ -802,12 +966,17 @@ class KiraViewModel(
         }
 
         val combined = buildList {
-            buckets[defaultSourceId]?.let { addAll(it) }
+            if (itunesEnabled) buckets[AppSettings.BUILTIN_ITUNES_ID]?.let { addAll(it) }
+            buckets[defaultSourceId]?.let { if (defaultSourceId != AppSettings.BUILTIN_ITUNES_ID) addAll(it) }
             currentSources.forEach { src ->
-                if (src.id != defaultSourceId) {
+                if (src.id != defaultSourceId && src.id != AppSettings.BUILTIN_ITUNES_ID) {
                     buckets[src.id]?.let { addAll(it) }
                 }
             }
+        }.distinctBy { it.id }
+
+        if (itunesError != null && audiusError == null) {
+            audiusError = itunesError
         }
 
         val firstError = youtubeError ?: audiusError
@@ -1062,6 +1231,7 @@ class KiraViewModel(
     fun toggleSourceEnabled(source: MusicSourceItem, enabled: Boolean) {
         viewModelScope.launch {
             when (source.id) {
+                AppSettings.BUILTIN_ITUNES_ID -> settingsStore.update { it.copy(itunesEnabled = enabled) }
                 AppSettings.BUILTIN_AUDIUS_ID -> settingsStore.update { it.copy(audiusEnabled = enabled) }
                 AppSettings.BUILTIN_YOUTUBE_ID -> settingsStore.update { it.copy(youtubeEnabled = enabled) }
                 AppSettings.BUILTIN_LOCAL_ID -> settingsStore.update { it.copy(localFilesEnabled = enabled) }

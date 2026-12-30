@@ -21,6 +21,9 @@ data class Track(
     val streamUrlOverride: String? = null,
     val lyricsUrlOverride: String? = null,
     val isLiveStream: Boolean = false,
+    val isVerified: Boolean = false,
+    val albumName: String? = null,
+    val isPreview: Boolean = false,
 ) {
     val streamUrl: String
         get() = streamUrlOverride?.takeIf { it.isNotBlank() }

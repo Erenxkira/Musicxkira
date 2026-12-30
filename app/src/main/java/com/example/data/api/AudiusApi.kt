@@ -76,6 +76,7 @@ data class AudiusTrackDto(
             ?: user?.handle?.takeIf { it.isNotBlank() }
             ?: "Unknown Artist"
         val artistHandle = user?.handle?.takeIf { it.isNotBlank() } ?: artistName
+        val cleanedTitle = cleanRedundantArtistPrefix(trackTitle.trim(), artistName.trim())
         val largeArt = artwork?.size1000
             ?.takeIf { it.isNotBlank() }
             ?: artwork?.size480?.takeIf { it.isNotBlank() }
@@ -86,7 +87,7 @@ data class AudiusTrackDto(
             ?: largeArt
         return Track(
             id = trackId,
-            title = trackTitle,
+            title = cleanedTitle,
             artist = artistName,
             artistHandle = artistHandle,
             artworkUrl = largeArt,
@@ -97,8 +98,21 @@ data class AudiusTrackDto(
                 ?: createdAt?.takeIf { it.isNotBlank() },
             playCount = playCount ?: 0L,
             favoriteCount = favoriteCount ?: 0L,
+            isVerified = user?.isVerified == true,
         )
     }
+}
+
+private fun cleanRedundantArtistPrefix(title: String, artist: String): String {
+    if (artist.isBlank() || artist.equals("Unknown Artist", ignoreCase = true)) return title
+    val separators = listOf(" - ", " – ", " — ", " | ", ": ")
+    for (sep in separators) {
+        val prefix = artist + sep
+        if (title.startsWith(prefix, ignoreCase = true) && title.length > prefix.length + 1) {
+            return title.substring(prefix.length).trim()
+        }
+    }
+    return title
 }
 
 interface AudiusApi {

@@ -93,6 +93,10 @@ class DownloadRepository(
             onResult(Result.failure(IllegalArgumentException("This track is already stored on your device.")))
             return
         }
+        if (track.isPreview) {
+            onResult(Result.failure(IllegalArgumentException("30-second store previews cannot be downloaded offline.")))
+            return
+        }
         val url = track.streamUrl.trim()
         if (!url.startsWith("http://") && !url.startsWith("https://")) {
             onResult(Result.failure(IllegalArgumentException("Track does not have a downloadable audio URL.")))

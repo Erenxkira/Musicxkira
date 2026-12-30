@@ -76,6 +76,7 @@ enum class VolumeLevelOption(val label: String, val targetGainMb: Int) {
 @Immutable
 enum class MusicSourceType(val label: String) {
     AUDIUS("Audius"),
+    ITUNES("iTunes (30s previews)"),
     LOCAL("Local files"),
     YOUTUBE("YouTube"),
     DIRECT_AUDIO("Direct audio URL"),
@@ -151,6 +152,7 @@ data class AppSettings(
 
     // Sources & Priority
     val audiusEnabled: Boolean = true,
+    val itunesEnabled: Boolean = true,
     val localFilesEnabled: Boolean = true,
     val youtubeEnabled: Boolean = false,
     val youtubeApiKey: String = "",
@@ -175,6 +177,7 @@ data class AppSettings(
 
     companion object {
         const val BUILTIN_AUDIUS_ID = "builtin_audius"
+        const val BUILTIN_ITUNES_ID = "builtin_itunes"
         const val BUILTIN_LOCAL_ID = "builtin_local"
         const val BUILTIN_YOUTUBE_ID = "builtin_youtube"
     }
