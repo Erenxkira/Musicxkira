@@ -109,4 +109,23 @@ interface LibraryDao {
 
     @Query("DELETE FROM local_tracks")
     suspend fun clearLocalTracks()
+
+    // Offline Downloaded Tracks
+    @Query("SELECT * FROM downloaded_tracks ORDER BY downloadedAt DESC")
+    fun observeDownloads(): Flow<List<DownloadedTrackEntity>>
+
+    @Query("SELECT id FROM downloaded_tracks")
+    fun observeDownloadedIds(): Flow<List<String>>
+
+    @Query("SELECT * FROM downloaded_tracks WHERE id = :trackId LIMIT 1")
+    suspend fun getDownloadById(trackId: String): DownloadedTrackEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDownload(entity: DownloadedTrackEntity)
+
+    @Query("DELETE FROM downloaded_tracks WHERE id = :trackId")
+    suspend fun deleteDownload(trackId: String)
+
+    @Query("DELETE FROM downloaded_tracks")
+    suspend fun clearDownloads()
 }

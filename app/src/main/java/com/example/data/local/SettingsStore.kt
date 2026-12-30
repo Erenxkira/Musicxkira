@@ -15,6 +15,7 @@ import com.example.data.model.AnimationMode
 import com.example.data.model.AppSettings
 import com.example.data.model.ArtistItem
 import com.example.data.model.ArtworkStyle
+import com.example.data.model.AudioQualityPreference
 import com.example.data.model.GlassStyle
 import com.example.data.model.LyricsAlignment
 import com.example.data.model.LyricsAnimationStyle
@@ -100,6 +101,7 @@ class SettingsStore(private val context: Context) {
         val expandVideoWhilePlaying = booleanPreferencesKey("expand_video_while_playing")
 
         // Sound & Effects
+        val audioQuality = stringPreferencesKey("audio_quality")
         val loudnessNormalization = booleanPreferencesKey("loudness_normalization")
         val volumeLevel = stringPreferencesKey("volume_level")
         val clarityEnabled = booleanPreferencesKey("clarity_enabled")
@@ -180,6 +182,7 @@ class SettingsStore(private val context: Context) {
         stopOnTaskRemoved = prefs[Keys.stopOnTaskRemoved] ?: false,
         videoModeEnabled = prefs[Keys.videoModeEnabled] ?: true,
         expandVideoWhilePlaying = prefs[Keys.expandVideoWhilePlaying] ?: false,
+        audioQuality = prefs[Keys.audioQuality].toEnumOrDefault(AudioQualityPreference.LOSSLESS_BEST),
         loudnessNormalization = prefs[Keys.loudnessNormalization] ?: false,
         volumeLevel = prefs[Keys.volumeLevel].toEnumOrDefault(VolumeLevelOption.NORMAL),
         clarityEnabled = prefs[Keys.clarityEnabled] ?: false,
@@ -273,6 +276,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.stopOnTaskRemoved] = next.stopOnTaskRemoved
             prefs[Keys.videoModeEnabled] = next.videoModeEnabled
             prefs[Keys.expandVideoWhilePlaying] = next.expandVideoWhilePlaying
+            prefs[Keys.audioQuality] = next.audioQuality.name
             prefs[Keys.loudnessNormalization] = next.loudnessNormalization
             prefs[Keys.volumeLevel] = next.volumeLevel.name
             prefs[Keys.clarityEnabled] = next.clarityEnabled

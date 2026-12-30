@@ -54,8 +54,8 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
@@ -116,13 +116,17 @@ import com.example.data.model.LyricLine
 import com.example.data.model.LyricsAlignment
 import com.example.data.model.LyricsAnimationStyle
 import com.example.data.model.LyricsState
+import com.example.data.model.MusicSourceType
 import com.example.data.model.RepeatModeOption
 import com.example.data.model.Track
 import com.example.data.model.formatMillis
 import com.example.data.model.formatReleaseDate
+import com.example.data.repository.DownloadProgress
+import com.example.data.repository.DownloadStatus
 import com.example.ui.theme.rememberKiraHaptics
 import kotlinx.coroutines.delay
 import com.example.playback.PlaybackUiState
+import com.example.ui.components.AnimatedFavoriteButton
 import com.example.ui.components.GlassEmptyOrErrorState
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.GlassShimmerBox
@@ -162,6 +166,10 @@ fun NowPlayingSheet(
     onYouTubeProgressChange: (Long, Long) -> Unit = { _, _ -> },
     onYouTubeVideoEnded: () -> Unit = {},
     onYouTubeError: (String) -> Unit = {},
+    isDownloaded: Boolean = false,
+    downloadProgress: DownloadProgress? = null,
+    onDownloadTrack: (Track) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val track = playbackState.currentTrack ?: return
@@ -375,14 +383,12 @@ fun NowPlayingSheet(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        IconButton(onClick = { onToggleFavorite(track) }) {
-                            Icon(
-                                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = stringResource(R.string.cd_favorite),
-                                tint = if (isFavorite) Color(0xFFFB7185) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                        AnimatedFavoriteButton(
+                            isFavorite = isFavorite,
+                            onToggle = { onToggleFavorite(track) },
+                            iconSize = 22.dp,
+                            testTag = "np_compact_favorite_button",
+                        )
                         IconButton(onClick = { showDetailsDialog = true }) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreHoriz,
@@ -457,6 +463,10 @@ fun NowPlayingSheet(
                             }
                         },
                         onOpenDetails = { showDetailsDialog = true },
+                        isDownloaded = isDownloaded,
+                        downloadProgress = downloadProgress,
+                        onDownloadClick = { onDownloadTrack(track) },
+                        onCancelDownload = { onCancelDownload(track.id) },
                     )
 
                     1 -> if (settings.lyricsEnabled) {
@@ -659,6 +669,10 @@ private fun TrackPlayerTab(
     onToggleFavorite: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenDetails: () -> Unit,
+    isDownloaded: Boolean = false,
+    downloadProgress: DownloadProgress? = null,
+    onDownloadClick: () -> Unit = {},
+    onCancelDownload: () -> Unit = {},
 ) {
     val glass = LocalGlassTokens.current
     val animMode = LocalAnimationMode.current
@@ -713,11 +727,13 @@ private fun TrackPlayerTab(
         ArtworkStyle.SPINNING_DISC -> CircleShape
     }
 
-    val qualityLabel = remember(track, playbackState.audioFormat) {
+    val qualityLabel = remember(track, playbackState.audioFormat, isDownloaded) {
         val codec = playbackState.audioFormat.codec?.takeIf { it.isNotBlank() }
         val kbps = playbackState.audioFormat.bitrateKbps?.takeIf { it > 0 }?.let { "$it kbps" }
-        listOfNotNull(track.sourceName, codec, kbps).joinToString(" · ")
+        val src = if (isDownloaded) "Offline" else track.sourceName
+        listOfNotNull(src, codec, kbps).joinToString(" · ")
     }
+    val canDownload = !track.isYouTube && !track.isLiveStream && track.sourceType != MusicSourceType.LOCAL
 
     Column(
         modifier = Modifier
@@ -916,24 +932,69 @@ private fun TrackPlayerTab(
                 )
             }
 
-            Surface(
-                shape = CircleShape,
-                color = glass.pillFill,
-                onClick = onToggleFavorite,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("np_favorite_button"),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = stringResource(R.string.cd_favorite),
-                        tint = if (isFavorite) Color(0xFFFB7185) else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp),
-                    )
+            if (canDownload) {
+                val isActiveDl = downloadProgress != null &&
+                    (downloadProgress.status == DownloadStatus.QUEUED || downloadProgress.status == DownloadStatus.DOWNLOADING)
+                Surface(
+                    shape = CircleShape,
+                    color = if (isDownloaded) glass.accentGlow.copy(alpha = 0.16f) else glass.pillFill,
+                    onClick = {
+                        if (isActiveDl) onCancelDownload() else onDownloadClick()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("np_download_button"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        when {
+                            isActiveDl -> {
+                                val pct = downloadProgress?.progress ?: 0f
+                                if (pct > 0f) {
+                                    CircularProgressIndicator(
+                                        progress = { pct },
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.4.dp,
+                                        color = glass.accentGlow.copy(alpha = 1f),
+                                    )
+                                } else {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.2.dp,
+                                        color = glass.accentGlow.copy(alpha = 1f),
+                                    )
+                                }
+                            }
+                            isDownloaded -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.DownloadDone,
+                                    contentDescription = stringResource(R.string.cd_downloaded),
+                                    tint = glass.accentGlow.copy(alpha = 1f),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            else -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = stringResource(R.string.cd_download),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
                 }
+                Spacer(modifier = Modifier.width(6.dp))
             }
-            Spacer(modifier = Modifier.width(8.dp))
+
+            AnimatedFavoriteButton(
+                isFavorite = isFavorite,
+                onToggle = onToggleFavorite,
+                iconSize = 22.dp,
+                inactiveTint = MaterialTheme.colorScheme.onSurface,
+                showContainerCircle = true,
+                testTag = "np_favorite_button",
+            )
+            Spacer(modifier = Modifier.width(6.dp))
             Surface(
                 shape = CircleShape,
                 color = glass.pillFill,
@@ -947,6 +1008,43 @@ private fun TrackPlayerTab(
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(22.dp),
                     )
+                }
+            }
+        }
+
+        // Honest status chips: Lossless / FLAC (only when truly lossless) & Offline
+        if (playbackState.audioFormat.isLossless || isDownloaded) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (playbackState.audioFormat.isLossless) {
+                    Surface(
+                        shape = CircleShape,
+                        color = glass.accentGlow.copy(alpha = 0.16f),
+                    ) {
+                        Text(
+                            text = "${playbackState.audioFormat.codecDisplay} · ${stringResource(R.string.badge_lossless)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = glass.accentGlow.copy(alpha = 1f),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                if (isDownloaded) {
+                    Surface(
+                        shape = CircleShape,
+                        color = glass.pillFill,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.badge_offline),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
         }

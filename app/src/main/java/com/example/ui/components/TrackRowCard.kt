@@ -17,10 +17,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +36,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.MusicSourceType
 import com.example.data.model.Track
+import com.example.data.repository.DownloadProgress
+import com.example.data.repository.DownloadStatus
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.TabularTimestampStyle
 
@@ -49,10 +53,15 @@ fun TrackRowCard(
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
+    isDownloaded: Boolean = false,
+    downloadProgress: DownloadProgress? = null,
+    onDownloadClick: (() -> Unit)? = null,
+    onCancelDownload: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
     removeContentDescription: String? = null,
 ) {
     val glass = LocalGlassTokens.current
+    val canDownload = !track.isYouTube && !track.isLiveStream && track.sourceType != MusicSourceType.LOCAL
 
     GlassPanel(
         modifier = modifier
@@ -152,39 +161,92 @@ fun TrackRowCard(
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .background(
-                            color = glass.pillFill,
-                            shape = CircleShape,
-                        )
-                        .padding(horizontal = 7.dp, vertical = 1.5.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 ) {
-                    Text(
-                        text = track.sourceName,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = glass.accentGlow.copy(alpha = 1f),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                color = glass.pillFill,
+                                shape = CircleShape,
+                            )
+                            .padding(horizontal = 7.dp, vertical = 1.5.dp),
+                    ) {
+                        Text(
+                            text = if (isDownloaded) stringResource(R.string.badge_offline) else track.sourceName,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = glass.accentGlow.copy(alpha = 1f),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier.testTag("fav_btn_${track.id}"),
-            ) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = stringResource(R.string.cd_favorite),
-                    tint = if (isFavorite) Color(0xFFFB7185) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
+            if (canDownload && onDownloadClick != null) {
+                val isActive = downloadProgress != null &&
+                    (downloadProgress.status == DownloadStatus.QUEUED || downloadProgress.status == DownloadStatus.DOWNLOADING)
+                IconButton(
+                    onClick = {
+                        if (isActive) {
+                            onCancelDownload?.invoke()
+                        } else {
+                            onDownloadClick()
+                        }
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("download_btn_${track.id}"),
+                ) {
+                    when {
+                        isActive -> {
+                            val pct = downloadProgress?.progress ?: 0f
+                            if (pct > 0f) {
+                                CircularProgressIndicator(
+                                    progress = { pct },
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.2.dp,
+                                    color = glass.accentGlow.copy(alpha = 1f),
+                                )
+                            } else {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = glass.accentGlow.copy(alpha = 1f),
+                                )
+                            }
+                        }
+                        isDownloaded -> {
+                            Icon(
+                                imageVector = Icons.Rounded.DownloadDone,
+                                contentDescription = stringResource(R.string.cd_downloaded),
+                                tint = glass.accentGlow.copy(alpha = 1f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        else -> {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = stringResource(R.string.cd_download),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
             }
+
+            AnimatedFavoriteButton(
+                isFavorite = isFavorite,
+                onToggle = onToggleFavorite,
+                iconSize = 20.dp,
+                testTag = "fav_btn_${track.id}",
+            )
 
             IconButton(
                 onClick = onAddToPlaylist,

@@ -45,7 +45,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AUDIUS_GENRES
+import com.example.data.model.INDIA_MUSIC_CHIPS
 import com.example.data.model.Track
+import com.example.data.repository.DownloadProgress
 import com.example.ui.SearchUiState
 import com.example.ui.TrackListUiState
 import com.example.ui.components.GlassChip
@@ -69,6 +71,10 @@ fun SearchScreen(
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onOpenSettings: () -> Unit,
+    downloadedIds: Set<String> = emptySet(),
+    activeDownloads: Map<String, DownloadProgress> = emptyMap(),
+    onDownloadTrack: (Track) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val glass = LocalGlassTokens.current
@@ -195,6 +201,27 @@ fun SearchScreen(
                 item(key = "discover_prompt") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
+                            text = stringResource(R.string.search_indian_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            INDIA_MUSIC_CHIPS.forEach { chip ->
+                                GlassChip(
+                                    label = chip,
+                                    selected = false,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        onSubmitQuery(chip)
+                                    },
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
                             text = stringResource(R.string.search_discover_title),
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -203,7 +230,7 @@ fun SearchScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            AUDIUS_GENRES.filter { it != "All" }.forEach { genre ->
+                            AUDIUS_GENRES.filter { it != "All" && it !in INDIA_MUSIC_CHIPS }.forEach { genre ->
                                 GlassChip(
                                     label = genre,
                                     selected = false,
@@ -304,9 +331,13 @@ fun SearchScreen(
                                 isCurrent = currentTrackId == track.id,
                                 isPlaying = isPlaying && currentTrackId == track.id,
                                 isFavorite = favoriteIds.contains(track.id),
+                                isDownloaded = downloadedIds.contains(track.id),
+                                downloadProgress = activeDownloads[track.id],
                                 onPlay = { onPlayTracks(results.tracks, index) },
                                 onToggleFavorite = { onToggleFavorite(track) },
                                 onAddToPlaylist = { onAddToPlaylist(track) },
+                                onDownloadClick = { onDownloadTrack(track) },
+                                onCancelDownload = { onCancelDownload(track.id) },
                             )
                         }
                     }

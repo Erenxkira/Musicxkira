@@ -9,6 +9,8 @@ import com.example.data.model.AppSettings
 import com.example.data.model.MusicSourceItem
 import com.example.data.model.MusicSourceType
 import com.example.data.model.Track
+import android.net.Uri
+import java.io.File
 
 @Entity(tableName = "favorite_tracks")
 data class FavoriteTrackEntity(
@@ -215,6 +217,46 @@ data class LocalTrackEntity(
         sourceType = MusicSourceType.LOCAL,
         streamUrlOverride = contentUri,
         lyricsUrlOverride = null,
+        isLiveStream = false,
+    )
+}
+
+@Entity(tableName = "downloaded_tracks")
+data class DownloadedTrackEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val artist: String,
+    val artistHandle: String,
+    val artworkUrl: String?,
+    val artworkSmallUrl: String?,
+    val genre: String?,
+    val durationSeconds: Int,
+    val releaseDate: String?,
+    val sourceId: String = AppSettings.BUILTIN_AUDIUS_ID,
+    val sourceName: String = "Audius",
+    val sourceType: String = MusicSourceType.AUDIUS.name,
+    val lyricsUrlOverride: String? = null,
+    val localFilePath: String,
+    val fileSizeBytes: Long,
+    val mimeType: String? = null,
+    val codecLabel: String? = null,
+    val downloadedAt: Long = System.currentTimeMillis(),
+) {
+    fun toDomain(): Track = Track(
+        id = id,
+        title = title,
+        artist = artist,
+        artistHandle = artistHandle,
+        artworkUrl = artworkUrl,
+        artworkSmallUrl = artworkSmallUrl,
+        genre = genre,
+        durationSeconds = durationSeconds,
+        releaseDate = releaseDate,
+        sourceId = sourceId,
+        sourceName = sourceName,
+        sourceType = runCatching { MusicSourceType.valueOf(sourceType) }.getOrDefault(MusicSourceType.AUDIUS),
+        streamUrlOverride = Uri.fromFile(File(localFilePath)).toString(),
+        lyricsUrlOverride = lyricsUrlOverride,
         isLiveStream = false,
     )
 }

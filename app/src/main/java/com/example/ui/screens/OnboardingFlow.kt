@@ -105,10 +105,12 @@ import androidx.credentials.CredentialManager
 import coil.compose.SubcomposeAsyncImage
 import com.example.R
 import com.example.data.auth.onGoogleSignInClicked
+import com.example.data.model.ARTIST_REGION_FILTERS
 import com.example.data.model.ArtistItem
 import com.example.data.model.OnboardingStep
 import com.example.ui.OnboardingUiState
 import com.example.ui.components.FrostedBarSurface
+import com.example.ui.components.GlassChip
 import com.example.ui.components.GlassEmptyOrErrorState
 import com.example.ui.components.GlassPanel
 import com.example.ui.components.LiquidAmbientBackground
@@ -122,6 +124,7 @@ fun OnboardingFlow(
     onGoogleSignedIn: (FirebaseUser, Boolean, () -> Unit) -> Unit,
     onArtistSearchChange: (String) -> Unit,
     onRetryLoadArtists: () -> Unit,
+    onRegionFilterChange: (String) -> Unit = {},
     onFinishWithArtists: (List<ArtistItem>) -> Unit,
     onSkipArtists: () -> Unit,
     modifier: Modifier = Modifier,
@@ -203,6 +206,7 @@ fun OnboardingFlow(
                         onBack = { step = OnboardingStep.LOGIN },
                         onSearchChange = onArtistSearchChange,
                         onRetry = onRetryLoadArtists,
+                        onRegionFilterChange = onRegionFilterChange,
                         onPrimaryAction = {
                             onFinishWithArtists(selectedMap.values.toList())
                         },
@@ -221,6 +225,7 @@ fun EditFavoriteArtistsScreen(
     onBack: () -> Unit,
     onArtistSearchChange: (String) -> Unit,
     onRetryLoadArtists: () -> Unit,
+    onRegionFilterChange: (String) -> Unit = {},
     onSave: (List<ArtistItem>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -245,6 +250,7 @@ fun EditFavoriteArtistsScreen(
                 onBack = onBack,
                 onSearchChange = onArtistSearchChange,
                 onRetry = onRetryLoadArtists,
+                onRegionFilterChange = onRegionFilterChange,
                 onPrimaryAction = { onSave(selectedMap.values.toList()) },
                 onSkip = onBack,
             )
@@ -650,6 +656,7 @@ private fun ArtistPickerStep(
     onBack: () -> Unit,
     onSearchChange: (String) -> Unit,
     onRetry: () -> Unit,
+    onRegionFilterChange: (String) -> Unit = {},
     onPrimaryAction: () -> Unit,
     onSkip: () -> Unit,
 ) {
@@ -766,6 +773,24 @@ private fun ArtistPickerStep(
                         .fillMaxWidth()
                         .testTag("artist_search_input"),
                 )
+
+                androidx.compose.foundation.lazy.LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    items(ARTIST_REGION_FILTERS.size) { idx ->
+                        val region = ARTIST_REGION_FILTERS[idx]
+                        GlassChip(
+                            label = region,
+                            selected = !showingSearch && state.selectedRegionFilter == region,
+                            onClick = {
+                                if (showingSearch) onSearchChange("")
+                                onRegionFilterChange(region)
+                            },
+                            modifier = Modifier.testTag("artist_region_$region"),
+                        )
+                    }
+                }
             }
 
             // Grid content

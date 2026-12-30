@@ -7,6 +7,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Tracks
 import com.example.data.model.AudioFormatInfo
+import com.example.data.model.AudioQualityPreference
 import com.example.data.model.Track
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +35,13 @@ object PlaybackFormatBridge {
 
     private val _stopOnTaskRemoved = MutableStateFlow(false)
     val stopOnTaskRemoved: StateFlow<Boolean> = _stopOnTaskRemoved.asStateFlow()
+
+    private val _audioQuality = MutableStateFlow(AudioQualityPreference.LOSSLESS_BEST)
+    val audioQuality: StateFlow<AudioQualityPreference> = _audioQuality.asStateFlow()
+
+    fun setAudioQuality(quality: AudioQualityPreference) {
+        _audioQuality.value = quality
+    }
 
     fun setAutoplayNext(enabled: Boolean) {
         _autoplayNext.value = enabled

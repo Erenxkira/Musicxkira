@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppSettings
 import com.example.data.model.AudioFormatInfo
+import com.example.data.model.AudioQualityPreference
 import com.example.data.model.RepeatModeOption
 import com.example.data.model.VolumeLevelOption
 import com.example.playback.AudioEffectsManager
@@ -229,6 +231,49 @@ fun SoundAndQualitySettingsPage(
         title = "Sound and quality",
         onBack = onBack,
     ) {
+        item(key = "sq_quality_label") { SettingsGroupLabel("Streaming & audio quality") }
+        item(key = "sq_quality_card") {
+            SettingsGroupCard {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SettingsIconLead(Icons.Rounded.HighQuality)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Preferred quality",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = settings.audioQuality.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AudioQualityPreference.entries.forEach { pref ->
+                            GlassChip(
+                                label = pref.label,
+                                selected = settings.audioQuality == pref,
+                                onClick = { onUpdateSettings { it.copy(audioQuality = pref) } },
+                            )
+                        }
+                    }
+                    Text(
+                        text = androidx.compose.ui.res.stringResource(com.example.R.string.settings_audio_quality_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
         item(key = "sq_loudness_label") { SettingsGroupLabel("Loudness") }
         item(key = "sq_loudness_card") {
             SettingsGroupCard {
@@ -330,7 +375,11 @@ fun SoundAndQualitySettingsPage(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutputMetricRow("Audio engine", "Media3 ExoPlayer")
-                    OutputMetricRow("Codec", audioFormat.codecDisplay)
+                    OutputMetricRow("Preferred quality", settings.audioQuality.label)
+                    OutputMetricRow(
+                        "Codec",
+                        if (audioFormat.isLossless) "${audioFormat.codecDisplay} (Lossless)" else audioFormat.codecDisplay,
+                    )
                     OutputMetricRow("Bitrate", audioFormat.bitrateDisplay)
                     OutputMetricRow("Sample rate", audioFormat.sampleRateDisplay)
                     OutputMetricRow(

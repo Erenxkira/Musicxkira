@@ -92,6 +92,7 @@ import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.FrostedBarSurface
 import com.example.ui.components.GlassPanel
 import com.example.playback.PlaybackUiState
+import com.example.ui.components.KiraSplashOverlay
 import com.example.ui.components.LiquidAmbientBackground
 import com.example.ui.components.MiniPlayerBar
 import com.example.ui.components.PlaylistEditorDialog
@@ -151,8 +152,21 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
     val onboardingState by viewModel.onboardingState.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
+    val downloadedTracks by viewModel.downloadedTracks.collectAsStateWithLifecycle()
+    val downloadedIds by viewModel.downloadedIds.collectAsStateWithLifecycle()
+    val downloadedTotalBytes by viewModel.downloadedTotalBytes.collectAsStateWithLifecycle()
+    val activeDownloads by viewModel.activeDownloads.collectAsStateWithLifecycle()
+    val downloadMessage by viewModel.downloadMessage.collectAsStateWithLifecycle()
     val youtubeController = remember { YouTubePlayerController() }
     var tipDismissedVersion by rememberSaveable { mutableIntStateOf(-1) }
+    var showSplash by rememberSaveable { mutableStateOf(true) }
+
+    LaunchedEffect(downloadMessage) {
+        if (downloadMessage != null) {
+            kotlinx.coroutines.delay(2_600L)
+            viewModel.clearDownloadMessage()
+        }
+    }
 
     val isYouTubeMode = youtubeState.currentTrack != null
     val displayPlaybackState = remember(playbackState, youtubeState, isYouTubeMode) {
@@ -255,16 +269,22 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
         }
 
         if (!onboardingState.onboardingCompleted) {
-            OnboardingFlow(
-                state = onboardingState,
-                onGoogleSignedIn = { user, fromOnboarding, onNeedsArtistsStep ->
-                    viewModel.onGoogleSignedIn(user, fromOnboarding, onNeedsArtistsStep)
-                },
-                onArtistSearchChange = viewModel::onArtistSearchChange,
-                onRetryLoadArtists = viewModel::loadPopularArtists,
-                onFinishWithArtists = viewModel::completeOnboarding,
-                onSkipArtists = viewModel::skipArtistSelection,
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                OnboardingFlow(
+                    state = onboardingState,
+                    onGoogleSignedIn = { user, fromOnboarding, onNeedsArtistsStep ->
+                        viewModel.onGoogleSignedIn(user, fromOnboarding, onNeedsArtistsStep)
+                    },
+                    onArtistSearchChange = viewModel::onArtistSearchChange,
+                    onRetryLoadArtists = { viewModel.loadPopularArtists() },
+                    onRegionFilterChange = { region -> viewModel.loadPopularArtists(region) },
+                    onFinishWithArtists = viewModel::completeOnboarding,
+                    onSkipArtists = viewModel::skipArtistSelection,
+                )
+                if (showSplash) {
+                    KiraSplashOverlay(onFinished = { showSplash = false })
+                }
+            }
             return@KiraMusicTheme
         }
 
@@ -327,17 +347,6 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                                     },
                                     label = { Text(stringResource(R.string.nav_search)) },
                                 )
-                                NavigationRailItem(
-                                    selected = currentDestination == AppDestination.SEARCH,
-                                    onClick = { currentDestination = AppDestination.SEARCH },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (currentDestination == AppDestination.SEARCH) Icons.Rounded.Search else Icons.Outlined.Search,
-                                            contentDescription = stringResource(R.string.nav_search),
-                                        )
-                                    },
-                                    label = { Text(stringResource(R.string.nav_search)) },
-                                )
                             }
                         }
 
@@ -386,6 +395,10 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                                             isEditingArtists = true
                                         },
                                         onOpenRadio = { currentDestination = AppDestination.RADIO },
+                                        downloadedIds = downloadedIds,
+                                        activeDownloads = activeDownloads,
+                                        onDownloadTrack = viewModel::downloadTrack,
+                                        onCancelDownload = viewModel::cancelDownload,
                                     )
 
                                     AppDestination.RADIO -> RadioScreen(
@@ -424,6 +437,10 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onAddToPlaylist = { trackForPlaylistSheet = it },
                                         onOpenSettings = { isSettingsOpen = true },
+                                        downloadedIds = downloadedIds,
+                                        activeDownloads = activeDownloads,
+                                        onDownloadTrack = viewModel::downloadTrack,
+                                        onCancelDownload = viewModel::cancelDownload,
                                     )
 
                                     AppDestination.LIBRARY -> LibraryScreen(
@@ -461,6 +478,14 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                                             }
                                             isEditingArtists = true
                                         },
+                                        downloadedTracks = downloadedTracks,
+                                        downloadedIds = downloadedIds,
+                                        downloadedTotalBytes = downloadedTotalBytes,
+                                        activeDownloads = activeDownloads,
+                                        onDownloadTrack = viewModel::downloadTrack,
+                                        onCancelDownload = viewModel::cancelDownload,
+                                        onDeleteDownload = viewModel::deleteDownload,
+                                        onClearAllDownloads = viewModel::clearAllDownloads,
                                     )
                                 }
                             }
@@ -760,7 +785,8 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                         isEditingArtists = false
                     },
                     onArtistSearchChange = viewModel::onArtistSearchChange,
-                    onRetryLoadArtists = viewModel::loadPopularArtists,
+                    onRetryLoadArtists = { viewModel.loadPopularArtists() },
+                    onRegionFilterChange = { region -> viewModel.loadPopularArtists(region) },
                     onSave = { selected ->
                         viewModel.updateFavoriteArtists(selected)
                         isEditingArtists = false
@@ -799,6 +825,10 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                     lyricsState = lyricsState,
                     settings = settings,
                     isFavorite = activeId != null && favoriteIds.contains(activeId),
+                    isDownloaded = activeId != null && downloadedIds.contains(activeId),
+                    downloadProgress = activeId?.let { activeDownloads[it] },
+                    onDownloadTrack = viewModel::downloadTrack,
+                    onCancelDownload = viewModel::cancelDownload,
                     isVideoScreenVisible = isNowPlayingExpanded && !isSettingsOpen && !isAboutOpen,
                     youtubeController = youtubeController,
                     onYouTubePlaybackStateChange = viewModel::onYouTubePlaybackState,
@@ -983,6 +1013,39 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                     onOpenSettings = { isSettingsOpen = true },
                     onOpenAbout = { isAboutOpen = true },
                 )
+            }
+
+            // Floating download status pill toast
+            AnimatedVisibility(
+                visible = downloadMessage != null && !showSplash,
+                enter = slideInVertically { -it } + fadeIn(tween(180)),
+                exit = slideOutVertically { -it } + fadeOut(tween(160)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(top = 12.dp, start = 20.dp, end = 20.dp),
+            ) {
+                downloadMessage?.let { msg ->
+                    GlassPanel(
+                        shape = CircleShape,
+                        elevated = true,
+                        onClick = viewModel::clearDownloadMessage,
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            // Cold-launch opening animation overlay
+            if (showSplash) {
+                KiraSplashOverlay(onFinished = { showSplash = false })
             }
         }
     }

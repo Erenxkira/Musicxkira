@@ -139,6 +139,7 @@ data class AppSettings(
     val expandVideoWhilePlaying: Boolean = false,
 
     // Sound & Effects
+    val audioQuality: AudioQualityPreference = AudioQualityPreference.LOSSLESS_BEST,
     val loudnessNormalization: Boolean = false,
     val volumeLevel: VolumeLevelOption = VolumeLevelOption.NORMAL,
     val clarityEnabled: Boolean = false,

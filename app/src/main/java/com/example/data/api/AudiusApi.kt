@@ -106,14 +106,16 @@ interface AudiusApi {
     suspend fun getTrendingTracks(
         @Query("genre") genre: String? = null,
         @Query("time") time: String = "week",
-        @Query("limit") limit: Int = 40,
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0,
         @Query("app_name") appName: String = APP_NAME,
     ): AudiusListResponse<AudiusTrackDto>
 
     @GET("tracks/search")
     suspend fun searchTracks(
         @Query("query") query: String,
-        @Query("limit") limit: Int = 35,
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0,
         @Query("app_name") appName: String = APP_NAME,
     ): AudiusListResponse<AudiusTrackDto>
 
@@ -126,7 +128,7 @@ interface AudiusApi {
     @GET("users/search")
     suspend fun searchUsers(
         @Query("query") query: String,
-        @Query("limit") limit: Int = 24,
+        @Query("limit") limit: Int = 30,
         @Query("app_name") appName: String = APP_NAME,
     ): AudiusListResponse<AudiusUserDto>
 

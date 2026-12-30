@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -47,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,6 +72,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.PlaylistSummary
 import com.example.data.model.Track
+import com.example.data.repository.DownloadProgress
+import com.example.data.repository.formatStorageSize
 import com.example.ui.components.GlassChip
 import com.example.ui.components.GlassEmptyOrErrorState
 import com.example.ui.components.GlassPanel
@@ -103,13 +108,42 @@ fun LibraryScreen(
     currentUser: FirebaseUser? = null,
     onOpenAccount: () -> Unit = onOpenSettings,
     onEditFavoriteArtists: () -> Unit = onOpenSettings,
+    downloadedTracks: List<Track> = emptyList(),
+    downloadedIds: Set<String> = emptySet(),
+    downloadedTotalBytes: Long = 0L,
+    activeDownloads: Map<String, DownloadProgress> = emptyMap(),
+    onDownloadTrack: (Track) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {},
+    onDeleteDownload: (String) -> Unit = {},
+    onClearAllDownloads: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var activePlaylistId by remember { mutableStateOf<Long?>(null) }
+    var isViewingDownloads by remember { mutableStateOf(false) }
 
     val activePlaylist = remember(activePlaylistId, playlists) {
         playlists.firstOrNull { it.id == activePlaylistId }
+    }
+
+    if (isViewingDownloads) {
+        BackHandler { isViewingDownloads = false }
+        DownloadsDetailContent(
+            tracks = downloadedTracks,
+            totalBytes = downloadedTotalBytes,
+            currentTrackId = currentTrackId,
+            isPlaying = isPlaying,
+            favoriteIds = favoriteIds,
+            bottomPadding = bottomPadding,
+            onBack = { isViewingDownloads = false },
+            onPlayTracks = onPlayTracks,
+            onToggleFavorite = onToggleFavorite,
+            onAddToPlaylist = onAddToPlaylist,
+            onDeleteDownload = onDeleteDownload,
+            onClearAll = onClearAllDownloads,
+            modifier = modifier,
+        )
+        return
     }
 
     if (activePlaylist != null) {
@@ -135,6 +169,10 @@ fun LibraryScreen(
                 onDeletePlaylist(activePlaylist.id)
                 activePlaylistId = null
             },
+            downloadedIds = downloadedIds,
+            activeDownloads = activeDownloads,
+            onDownloadTrack = onDownloadTrack,
+            onCancelDownload = onCancelDownload,
             modifier = modifier,
         )
         return
@@ -297,13 +335,31 @@ fun LibraryScreen(
                             )
                         }
 
-                        LibraryCompactTile(
-                            title = stringResource(R.string.library_music_sources),
-                            subtitle = stringResource(R.string.library_music_sources_subtitle),
-                            icon = Icons.Rounded.Radio,
-                            onClick = onOpenSettings,
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            LibraryCompactTile(
+                                title = stringResource(R.string.library_downloads),
+                                subtitle = if (downloadedTracks.isNotEmpty()) {
+                                    "${downloadedTracks.size} · ${formatStorageSize(downloadedTotalBytes)}"
+                                } else {
+                                    "Listen offline"
+                                },
+                                icon = Icons.Rounded.DownloadDone,
+                                onClick = { isViewingDownloads = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("library_downloads_tile"),
+                            )
+                            LibraryCompactTile(
+                                title = stringResource(R.string.library_music_sources),
+                                subtitle = stringResource(R.string.library_music_sources_subtitle),
+                                icon = Icons.Rounded.Radio,
+                                onClick = onOpenSettings,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
 
@@ -421,9 +477,13 @@ fun LibraryScreen(
                             isCurrent = currentTrackId == track.id,
                             isPlaying = isPlaying && currentTrackId == track.id,
                             isFavorite = true,
+                            isDownloaded = downloadedIds.contains(track.id),
+                            downloadProgress = activeDownloads[track.id],
                             onPlay = { onPlayTracks(favorites, index, false) },
                             onToggleFavorite = { onToggleFavorite(track) },
                             onAddToPlaylist = { onAddToPlaylist(track) },
+                            onDownloadClick = { onDownloadTrack(track) },
+                            onCancelDownload = { onCancelDownload(track.id) },
                         )
                     }
                 }
@@ -703,6 +763,10 @@ private fun PlaylistDetailContent(
     onRemoveTrack: (String) -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    downloadedIds: Set<String> = emptySet(),
+    activeDownloads: Map<String, DownloadProgress> = emptyMap(),
+    onDownloadTrack: (Track) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -822,14 +886,166 @@ private fun PlaylistDetailContent(
                         isCurrent = currentTrackId == track.id,
                         isPlaying = isPlaying && currentTrackId == track.id,
                         isFavorite = favoriteIds.contains(track.id),
+                        isDownloaded = downloadedIds.contains(track.id),
+                        downloadProgress = activeDownloads[track.id],
                         onPlay = { onPlayTracks(tracks, index, false) },
                         onToggleFavorite = { onToggleFavorite(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
+                        onDownloadClick = { onDownloadTrack(track) },
+                        onCancelDownload = { onCancelDownload(track.id) },
                         onRemove = { onRemoveTrack(track.id) },
                         removeContentDescription = stringResource(R.string.cd_remove_from_playlist),
                     )
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DownloadsDetailContent(
+    tracks: List<Track>,
+    totalBytes: Long,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    favoriteIds: Set<String>,
+    bottomPadding: Dp,
+    onBack: () -> Unit,
+    onPlayTracks: (List<Track>, Int, Boolean) -> Unit,
+    onToggleFavorite: (Track) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onDeleteDownload: (String) -> Unit,
+    onClearAll: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var confirmClear by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+            .testTag("downloads_screen"),
+    ) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlassPanel(shape = CircleShape, elevated = true, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = onBack, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.library_downloads),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${tracks.size} songs · ${formatStorageSize(totalBytes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (tracks.isNotEmpty()) {
+                TextButton(onClick = { confirmClear = true }) {
+                    Text(stringResource(R.string.action_clear_downloads))
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (tracks.isEmpty()) {
+                item(key = "dl_empty") {
+                    GlassEmptyOrErrorState(
+                        icon = Icons.Rounded.DownloadDone,
+                        title = stringResource(R.string.library_downloads_empty_title),
+                        body = stringResource(R.string.library_downloads_empty_body),
+                    )
+                }
+            } else {
+                item(key = "dl_controls") {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    ) {
+                        Button(
+                            onClick = { onPlayTracks(tracks, 0, false) },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(stringResource(R.string.action_play_all), maxLines = 1)
+                        }
+                        GlassChip(
+                            label = stringResource(R.string.action_shuffle_all),
+                            selected = false,
+                            leadingIcon = Icons.Rounded.Shuffle,
+                            onClick = { onPlayTracks(tracks, 0, true) },
+                        )
+                    }
+                }
+                itemsIndexed(
+                    items = tracks,
+                    key = { _, item -> "dl_${item.id}" },
+                ) { index, track ->
+                    TrackRowCard(
+                        track = track,
+                        isCurrent = currentTrackId == track.id,
+                        isPlaying = isPlaying && currentTrackId == track.id,
+                        isFavorite = favoriteIds.contains(track.id),
+                        isDownloaded = true,
+                        onPlay = { onPlayTracks(tracks, index, false) },
+                        onToggleFavorite = { onToggleFavorite(track) },
+                        onAddToPlaylist = { onAddToPlaylist(track) },
+                        onRemove = { onDeleteDownload(track.id) },
+                        removeContentDescription = stringResource(R.string.action_delete),
+                    )
+                }
+            }
+        }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            shape = RoundedCornerShape(28.dp),
+            title = { Text(stringResource(R.string.downloads_clear_dialog_title)) },
+            text = { Text(stringResource(R.string.downloads_clear_dialog_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    onClearAll()
+                }) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }

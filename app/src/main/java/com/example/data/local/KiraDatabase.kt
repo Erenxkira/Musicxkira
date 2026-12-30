@@ -15,8 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistTrackCrossRef::class,
         CustomSourceEntity::class,
         LocalTrackEntity::class,
+        DownloadedTrackEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class KiraDatabase : RoomDatabase() {
@@ -71,6 +72,35 @@ abstract class KiraDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS downloaded_tracks (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        artist TEXT NOT NULL,
+                        artistHandle TEXT NOT NULL,
+                        artworkUrl TEXT,
+                        artworkSmallUrl TEXT,
+                        genre TEXT,
+                        durationSeconds INTEGER NOT NULL,
+                        releaseDate TEXT,
+                        sourceId TEXT NOT NULL,
+                        sourceName TEXT NOT NULL,
+                        sourceType TEXT NOT NULL,
+                        lyricsUrlOverride TEXT,
+                        localFilePath TEXT NOT NULL,
+                        fileSizeBytes INTEGER NOT NULL,
+                        mimeType TEXT,
+                        codecLabel TEXT,
+                        downloadedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: KiraDatabase? = null
 
@@ -81,7 +111,7 @@ abstract class KiraDatabase : RoomDatabase() {
                     KiraDatabase::class.java,
                     "kira_music.db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }

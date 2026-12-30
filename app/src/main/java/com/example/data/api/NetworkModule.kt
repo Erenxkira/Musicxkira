@@ -84,4 +84,20 @@ object NetworkModule {
             .build()
             .create(YouTubeApi::class.java)
     }
+
+    val downloadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .addInterceptor { chain ->
+                val request = chain.request().newBuilder()
+                    .header("User-Agent", "KiraTune/1.0 (Android)")
+                    .build()
+                chain.proceed(request)
+            }
+            .build()
+    }
 }

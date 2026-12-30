@@ -17,9 +17,11 @@ import com.example.data.model.PlaylistSummary
 import com.example.data.model.SourceTestResult
 import com.example.data.model.Track
 import com.example.data.model.TrendingTimeframe
+import com.example.data.repository.DownloadProgress
 import com.example.playback.AudioEffectsBridge
 import com.example.playback.AudioEffectsConfig
 import com.example.playback.AudioEffectsStatus
+import com.example.playback.PlaybackFormatBridge
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.YouTubePlaybackUiState
 import com.google.firebase.auth.FirebaseUser
@@ -71,6 +73,7 @@ data class OnboardingUiState(
     val artistError: String? = null,
     val isSyncingCloud: Boolean = false,
     val authMessage: String? = null,
+    val selectedRegionFilter: String = "All",
 )
 
 @Immutable
@@ -96,6 +99,7 @@ class KiraViewModel(
     private val lyricsRepository = container.lyricsRepository
     private val libraryRepository = container.libraryRepository
     private val sourcesRepository = container.sourcesRepository
+    private val downloadRepository = container.downloadRepository
     private val userSyncRepository = container.userSyncRepository
     private val settingsStore = container.settingsStore
     val playbackManager = container.playbackManager
@@ -188,6 +192,23 @@ class KiraViewModel(
     val recentlyPlayed: StateFlow<List<Track>> = settingsStore.recentlyPlayed
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val downloadedTracks: StateFlow<List<Track>> = downloadRepository.downloadedTracks
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val downloadedIds: StateFlow<Set<String>> = downloadRepository.downloadedIds
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    val downloadedPaths: StateFlow<Map<String, String>> = downloadRepository.downloadedPaths
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val downloadedTotalBytes: StateFlow<Long> = downloadRepository.totalBytes
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
+
+    val activeDownloads: StateFlow<Map<String, DownloadProgress>> = downloadRepository.activeDownloads
+
+    private val _downloadMessage = MutableStateFlow<String?>(null)
+    val downloadMessage: StateFlow<String?> = _downloadMessage.asStateFlow()
+
     private var trendingJob: Job? = null
     private var recommendedJob: Job? = null
     private var artistSearchJob: Job? = null
@@ -265,10 +286,16 @@ class KiraViewModel(
         }
     }
 
-    fun loadPopularArtists() {
+    fun loadPopularArtists(regionFilter: String = _onboardingState.value.selectedRegionFilter) {
         viewModelScope.launch {
-            _onboardingState.update { it.copy(isLoadingArtists = true, artistError = null) }
-            musicRepository.getPopularArtists()
+            _onboardingState.update {
+                it.copy(
+                    isLoadingArtists = true,
+                    artistError = null,
+                    selectedRegionFilter = regionFilter,
+                )
+            }
+            musicRepository.getPopularArtists(regionFilter = regionFilter)
                 .onSuccess { artists ->
                     _onboardingState.update {
                         it.copy(
@@ -443,32 +470,45 @@ class KiraViewModel(
             _homeState.update { it.copy(recommendedTracks = emptyList()) }
             return
         }
-        val queryArtists = artists.take(6)
+        val queryArtists = artists.take(12)
         recommendedJob = viewModelScope.launch {
-            val pickedTracks = coroutineScope {
+            val pickedBuckets = coroutineScope {
                 queryArtists.map { artist ->
                     async {
-                        val tracks = musicRepository.searchTracks(artist.name).getOrDefault(emptyList())
+                        val tracks = musicRepository.searchTracks(artist.name, limit = 30)
+                            .getOrDefault(emptyList())
                         val needle = artist.name.lowercase()
                         val handleNeedle = artist.handle.lowercase()
                         val exactMatches = tracks.filter { t ->
                             t.artist.lowercase().contains(needle) ||
                                 (handleNeedle.isNotBlank() && t.artistHandle.lowercase().contains(handleNeedle))
                         }
-                        if (exactMatches.isNotEmpty()) exactMatches.take(4) else tracks.take(2)
+                        if (exactMatches.isNotEmpty()) exactMatches.take(10) else tracks.take(6)
                     }
                 }.awaitAll()
             }
-            val merged = pickedTracks.flatten()
-                .distinctBy { it.id }
-                .take(20)
-            _homeState.update { it.copy(recommendedTracks = merged) }
+            // Interleave round-robin across selected artists so feed feels balanced and full
+            val interleaved = mutableListOf<Track>()
+            val seen = HashSet<String>()
+            val maxDepth = pickedBuckets.maxOfOrNull { it.size } ?: 0
+            for (depth in 0 until maxDepth) {
+                for (bucket in pickedBuckets) {
+                    val candidate = bucket.getOrNull(depth) ?: continue
+                    if (seen.add(candidate.id)) {
+                        interleaved.add(candidate)
+                        if (interleaved.size >= 80) break
+                    }
+                }
+                if (interleaved.size >= 80) break
+            }
+            _homeState.update { it.copy(recommendedTracks = interleaved) }
         }
     }
 
     private fun observePlaybackSettings() {
         viewModelScope.launch {
             settings.collect { current ->
+                PlaybackFormatBridge.setAudioQuality(current.audioQuality)
                 playbackManager.applyPlaybackSettings(
                     autoplayNext = current.autoplayNext,
                     crossfadeSeconds = current.crossfadeSeconds,
@@ -810,10 +850,56 @@ class KiraViewModel(
             onOpenVideoScreen()
         } else {
             stopYouTube()
-            val audioQueue = tracks.filterNot { it.isYouTube }
+            val localMap = downloadedPaths.value
+            val audioQueue = tracks
+                .filterNot { it.isYouTube }
+                .map { track ->
+                    val localPath = localMap[track.id]
+                    if (!localPath.isNullOrBlank() && java.io.File(localPath).exists()) {
+                        track.copy(streamUrlOverride = Uri.fromFile(java.io.File(localPath)).toString())
+                    } else {
+                        track
+                    }
+                }
             val audioIndex = audioQueue.indexOfFirst { it.id == selected.id }.coerceAtLeast(0)
             playbackManager.playTracks(audioQueue, audioIndex, shuffle)
         }
+    }
+
+    fun downloadTrack(track: Track) {
+        if (downloadedIds.value.contains(track.id)) {
+            _downloadMessage.value = "\"${track.title}\" is already saved offline"
+            return
+        }
+        downloadRepository.downloadTrack(track) { result ->
+            result.onSuccess {
+                _downloadMessage.value = "Downloaded \"${track.title}\" for offline listening"
+            }.onFailure { err ->
+                _downloadMessage.value = err.localizedMessage ?: "Download failed"
+            }
+        }
+    }
+
+    fun cancelDownload(trackId: String) {
+        downloadRepository.cancelDownload(trackId)
+    }
+
+    fun deleteDownload(trackId: String) {
+        viewModelScope.launch {
+            downloadRepository.deleteDownload(trackId)
+            _downloadMessage.value = "Removed from offline downloads"
+        }
+    }
+
+    fun clearAllDownloads() {
+        viewModelScope.launch {
+            downloadRepository.clearAllDownloads()
+            _downloadMessage.value = "All offline downloads cleared"
+        }
+    }
+
+    fun clearDownloadMessage() {
+        _downloadMessage.value = null
     }
 
     fun stopYouTube() {

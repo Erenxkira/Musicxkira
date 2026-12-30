@@ -73,6 +73,41 @@ class KiraPlaybackService : MediaSessionService() {
                 effects.applyConfig(config)
             }
         }
+        serviceScope.launch {
+            PlaybackFormatBridge.audioQuality.collect { quality ->
+                val preferredMimeTypes = when (quality) {
+                    com.example.data.model.AudioQualityPreference.LOSSLESS_BEST -> arrayOf(
+                        "audio/flac",
+                        "audio/alac",
+                        "audio/raw",
+                        "audio/wav",
+                        "audio/opus",
+                        "audio/mp4a-latm",
+                        "audio/mpeg",
+                    )
+                    com.example.data.model.AudioQualityPreference.HIGH -> arrayOf(
+                        "audio/opus",
+                        "audio/mp4a-latm",
+                        "audio/mpeg",
+                        "audio/flac",
+                    )
+                    com.example.data.model.AudioQualityPreference.STANDARD -> arrayOf(
+                        "audio/opus",
+                        "audio/mp4a-latm",
+                        "audio/mpeg",
+                    )
+                    com.example.data.model.AudioQualityPreference.DATA_SAVER -> arrayOf(
+                        "audio/opus",
+                        "audio/mp4a-latm",
+                    )
+                }
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                    .buildUpon()
+                    .setMaxAudioBitrate(quality.maxBitrateBps)
+                    .setPreferredAudioMimeTypes(*preferredMimeTypes)
+                    .build()
+            }
+        }
 
         // Observe STREAM_MUSIC volume so "Pause at zero volume" actually pauses when muted
         val audioManager = getSystemService(AudioManager::class.java)

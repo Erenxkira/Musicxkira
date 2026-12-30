@@ -79,6 +79,39 @@ data class AudioFormatInfo(
                 String.format(java.util.Locale.US, "%.1f kHz", hz / 1000.0)
             }
         } ?: "Unknown"
+
+    val isLossless: Boolean
+        get() = when (codec?.uppercase()?.trim()) {
+            "FLAC", "ALAC", "PCM / WAV", "WAV", "PCM", "AIFF" -> true
+            else -> false
+        }
+}
+
+enum class AudioQualityPreference(
+    val label: String,
+    val subtitle: String,
+    val maxBitrateBps: Int,
+) {
+    LOSSLESS_BEST(
+        label = "Best / Lossless (FLAC)",
+        subtitle = "Prefers FLAC, ALAC & WAV whenever the source or local file supports it",
+        maxBitrateBps = Int.MAX_VALUE,
+    ),
+    HIGH(
+        label = "High (320 kbps)",
+        subtitle = "Best balance of detail and smooth streaming",
+        maxBitrateBps = 320_000,
+    ),
+    STANDARD(
+        label = "Standard (160 kbps)",
+        subtitle = "Good clarity with moderate data usage",
+        maxBitrateBps = 160_000,
+    ),
+    DATA_SAVER(
+        label = "Data Saver (96 kbps)",
+        subtitle = "Lowest bandwidth for slow connections",
+        maxBitrateBps = 96_000,
+    ),
 }
 
 @Immutable
@@ -167,6 +200,14 @@ fun formatReleaseDate(raw: String?): String {
 
 val AUDIUS_GENRES = listOf(
     "All",
+    "Bollywood",
+    "Punjabi",
+    "Hindi Lofi",
+    "Tamil",
+    "Telugu",
+    "Indian Indie",
+    "Sufi",
+    "Desi Hip-Hop",
     "Electronic",
     "Hip-Hop/Rap",
     "Pop",
@@ -180,4 +221,79 @@ val AUDIUS_GENRES = listOf(
     "Synthwave",
     "Techno",
     "Drum & Bass",
+)
+
+val INDIAN_GENRE_FILTERS = setOf(
+    "Bollywood",
+    "Punjabi",
+    "Hindi Lofi",
+    "Tamil",
+    "Telugu",
+    "Indian Indie",
+    "Sufi",
+    "Desi Hip-Hop",
+)
+
+val INDIA_FEATURED_ARTIST_QUERIES = listOf(
+    "Arijit Singh",
+    "A. R. Rahman",
+    "Diljit Dosanjh",
+    "Shreya Ghoshal",
+    "Anirudh",
+    "AP Dhillon",
+    "Pritam",
+    "Atif Aslam",
+    "Karan Aujla",
+    "Sidhu Moose Wala",
+    "Shubh",
+    "Ritviz",
+    "Prateek Kuhad",
+    "Divine",
+    "Badshah",
+    "Jubin Nautiyal",
+    "Neha Kakkar",
+    "Sonu Nigam",
+    "Sunidhi Chauhan",
+    "Vishal-Shekhar",
+    "Shankar Mahadevan",
+    "Armaan Malik",
+    "Darshan Raval",
+    "Sachet-Parampara",
+)
+
+val INDIA_MUSIC_CHIPS = listOf(
+    "Bollywood",
+    "Punjabi",
+    "Hindi Lofi",
+    "Tamil",
+    "Telugu",
+    "Indian Indie",
+    "Sufi",
+    "Desi Hip-Hop",
+    "Arijit Singh",
+    "A. R. Rahman",
+    "Diljit Dosanjh",
+    "AP Dhillon",
+    "Shreya Ghoshal",
+    "Anirudh",
+    "Pritam",
+    "Atif Aslam",
+    "Karan Aujla",
+    "Sidhu Moose Wala",
+    "Shubh",
+    "Ritviz",
+    "Prateek Kuhad",
+    "Divine",
+    "Badshah",
+    "Jubin Nautiyal",
+)
+
+val ARTIST_REGION_FILTERS = listOf(
+    "All",
+    "Indian",
+    "Bollywood",
+    "Punjabi",
+    "South",
+    "Indie",
+    "Global",
 )

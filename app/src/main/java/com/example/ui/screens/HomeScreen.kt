@@ -59,6 +59,7 @@ import com.example.R
 import com.example.data.model.AUDIUS_GENRES
 import com.example.data.model.Track
 import com.example.data.model.TrendingTimeframe
+import com.example.data.repository.DownloadProgress
 import com.example.ui.HomeUiState
 import com.example.ui.TrackListUiState
 import com.example.ui.components.GlassChip
@@ -93,6 +94,10 @@ fun HomeScreen(
     onOpenAccount: () -> Unit = onOpenSettings,
     onEditFavoriteArtists: () -> Unit = onOpenSettings,
     onOpenRadio: () -> Unit = {},
+    downloadedIds: Set<String> = emptySet(),
+    activeDownloads: Map<String, DownloadProgress> = emptyMap(),
+    onDownloadTrack: (Track) -> Unit = {},
+    onCancelDownload: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val glass = LocalGlassTokens.current
@@ -128,7 +133,7 @@ fun HomeScreen(
         (state.recommendedTracks + audioTracks + favorites)
             .filterNot { it.isYouTube }
             .distinctBy { it.id }
-            .take(20)
+            .take(40)
     }
 
     val genreMixCards = remember(audioTracks, state.recommendedTracks) {
@@ -426,7 +431,7 @@ fun HomeScreen(
 
                 // 4. Quick picks compact vertical list (Screenshot 2)
                 if (trendingTracks.isNotEmpty()) {
-                    val quickPicks = trendingTracks.take(4)
+                    val quickPicks = trendingTracks.take(10)
                     item(key = "quick_picks_section") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
@@ -460,9 +465,13 @@ fun HomeScreen(
                                         isCurrent = currentTrackId == track.id,
                                         isPlaying = isPlaying && currentTrackId == track.id,
                                         isFavorite = favoriteIds.contains(track.id),
+                                        isDownloaded = downloadedIds.contains(track.id),
+                                        downloadProgress = activeDownloads[track.id],
                                         onPlay = { onPlayTracks(quickPicks, idx, false) },
                                         onToggleFavorite = { onToggleFavorite(track) },
                                         onAddToPlaylist = { onAddToPlaylist(track) },
+                                        onDownloadClick = { onDownloadTrack(track) },
+                                        onCancelDownload = { onCancelDownload(track.id) },
                                     )
                                 }
                             }
@@ -662,9 +671,13 @@ fun HomeScreen(
                         isCurrent = currentTrackId == track.id,
                         isPlaying = isPlaying && currentTrackId == track.id,
                         isFavorite = favoriteIds.contains(track.id),
+                        isDownloaded = downloadedIds.contains(track.id),
+                        downloadProgress = activeDownloads[track.id],
                         onPlay = { onPlayTracks(trendingTracks, index, false) },
                         onToggleFavorite = { onToggleFavorite(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
+                        onDownloadClick = { onDownloadTrack(track) },
+                        onCancelDownload = { onCancelDownload(track.id) },
                     )
                 }
             }

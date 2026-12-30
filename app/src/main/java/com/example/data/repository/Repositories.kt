@@ -31,6 +31,9 @@ import com.example.data.model.TrendingTimeframe
 import com.example.data.model.YOUTUBE_VIDEO_ID_REGEX
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -45,55 +48,158 @@ class MusicRepository(private val audiusApi: AudiusApi) {
         timeframe: TrendingTimeframe,
     ): Result<List<Track>> = withContext(Dispatchers.IO) {
         runCatching {
-            val normalizedGenre = genre?.takeIf { it.isNotBlank() && it != "All" }
-            val response = audiusApi.getTrendingTracks(
-                genre = normalizedGenre,
-                time = timeframe.apiValue,
-                limit = 40,
-            )
-            response.data.orEmpty().mapNotNull { it.toDomain() }
-        }.onFailure { if (it is CancellationException) throw it }
-    }
+            val cleanGenre = genre?.takeIf { it.isNotBlank() && it != "All" }
+            if (cleanGenre != null && cleanGenre in com.example.data.model.INDIAN_GENRE_FILTERS) {
+                val queries = indianQueriesForGenre(cleanGenre)
+                val batches = coroutineScope {
+                    queries.map { q ->
+                        async {
+                            runCatching {
+                                audiusApi.searchTracks(query = q, limit = 50, offset = 0)
+                                    .data.orEmpty()
+                                    .mapNotNull { it.toDomain() }
+                            }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll()
+                }
+                return@runCatching batches.flatten().distinctBy { it.id }
+            }
 
-    suspend fun searchTracks(query: String): Result<List<Track>> = withContext(Dispatchers.IO) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
-        runCatching {
-            val response = audiusApi.searchTracks(query = trimmed, limit = 35)
-            response.data.orEmpty().mapNotNull { it.toDomain() }
-        }.onFailure { if (it is CancellationException) throw it }
-    }
-
-    suspend fun getPopularArtists(): Result<List<ArtistItem>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val trending = audiusApi.getTrendingTracks(
-                genre = null,
-                time = "allTime",
-                limit = 50,
-            )
-            val seen = LinkedHashMap<String, ArtistItem>()
-            trending.data.orEmpty().forEach { dto ->
-                val trackArt = dto.artwork?.size480?.takeIf { it.isNotBlank() }
-                    ?: dto.artwork?.size1000?.takeIf { it.isNotBlank() }
-                    ?: dto.artwork?.size150?.takeIf { it.isNotBlank() }
-                val artist = dto.user?.toArtistItem(fallbackPhotoUrl = trackArt) ?: return@forEach
-                if (!seen.containsKey(artist.id)) {
-                    seen[artist.id] = artist
+            val page1Deferred = coroutineScope {
+                val p1 = async {
+                    audiusApi.getTrendingTracks(
+                        genre = cleanGenre,
+                        time = timeframe.apiValue,
+                        limit = 50,
+                        offset = 0,
+                    ).data.orEmpty().mapNotNull { it.toDomain() }
+                }
+                val p2 = async {
+                    runCatching {
+                        audiusApi.getTrendingTracks(
+                            genre = cleanGenre,
+                            time = timeframe.apiValue,
+                            limit = 50,
+                            offset = 50,
+                        ).data.orEmpty().mapNotNull { it.toDomain() }
+                    }.getOrDefault(emptyList())
+                }
+                val indianMix = if (cleanGenre == null) {
+                    async {
+                        runCatching {
+                            val bolly = audiusApi.searchTracks(query = "Bollywood Hindi", limit = 25).data.orEmpty().mapNotNull { it.toDomain() }
+                            val punjabi = audiusApi.searchTracks(query = "Punjabi", limit = 25).data.orEmpty().mapNotNull { it.toDomain() }
+                            bolly + punjabi
+                        }.getOrDefault(emptyList())
+                    }
+                } else null
+                buildList {
+                    addAll(p1.await())
+                    if (indianMix != null) {
+                        addAll(indianMix.await())
+                    }
+                    addAll(p2.await())
                 }
             }
-            seen.values.toList()
+            page1Deferred.distinctBy { it.id }
         }.onFailure { if (it is CancellationException) throw it }
     }
+
+    suspend fun searchTracks(query: String, limit: Int = 50, offset: Int = 0): Result<List<Track>> =
+        withContext(Dispatchers.IO) {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
+            runCatching {
+                val response = audiusApi.searchTracks(query = trimmed, limit = limit, offset = offset)
+                response.data.orEmpty().mapNotNull { it.toDomain() }.distinctBy { it.id }
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+
+    suspend fun getPopularArtists(regionFilter: String = "All"): Result<List<ArtistItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val seen = LinkedHashMap<String, ArtistItem>()
+                val indianQueries = when (regionFilter) {
+                    "Bollywood" -> listOf("Arijit Singh", "A. R. Rahman", "Shreya Ghoshal", "Pritam", "Atif Aslam", "Sonu Nigam", "Sunidhi Chauhan", "Jubin Nautiyal", "Vishal-Shekhar", "Armaan Malik")
+                    "Punjabi" -> listOf("Diljit Dosanjh", "AP Dhillon", "Karan Aujla", "Sidhu Moose Wala", "Shubh", "Badshah", "Harrdy Sandhu", "Guru Randhawa")
+                    "South" -> listOf("Anirudh", "A. R. Rahman", "Yuvan Shankar Raja", "Devi Sri Prasad", "Ilaiyaraaja", "Sid Sriram", "Thaman S")
+                    "Indie" -> listOf("Prateek Kuhad", "Ritviz", "Anuv Jain", "When Chai Met Toast", "Divine", "Nuclea", "Lifafa")
+                    "Indian" -> com.example.data.model.INDIA_FEATURED_ARTIST_QUERIES
+                    "Global" -> emptyList()
+                    else -> com.example.data.model.INDIA_FEATURED_ARTIST_QUERIES.take(12)
+                }
+
+                coroutineScope {
+                    val globalDef = if (regionFilter == "All" || regionFilter == "Global") {
+                        async {
+                            runCatching {
+                                audiusApi.getTrendingTracks(
+                                    genre = null,
+                                    time = "allTime",
+                                    limit = 50,
+                                ).data.orEmpty()
+                            }.getOrDefault(emptyList())
+                        }
+                    } else null
+
+                    val indianDefs = indianQueries.map { q ->
+                        async {
+                            runCatching {
+                                audiusApi.searchUsers(query = q, limit = 3)
+                                    .data.orEmpty()
+                                    .mapNotNull { it.toArtistItem() }
+                            }.getOrDefault(emptyList())
+                        }
+                    }
+
+                    // Interleave Indian featured artists first so Indian music fans see them right away
+                    val indianResults = indianDefs.awaitAll()
+                    indianResults.forEach { list ->
+                        list.firstOrNull()?.let { artist ->
+                            if (!seen.containsKey(artist.id)) seen[artist.id] = artist
+                        }
+                    }
+                    indianResults.forEach { list ->
+                        list.drop(1).forEach { artist ->
+                            if (!seen.containsKey(artist.id)) seen[artist.id] = artist
+                        }
+                    }
+
+                    globalDef?.await()?.forEach { dto ->
+                        val trackArt = dto.artwork?.size480?.takeIf { it.isNotBlank() }
+                            ?: dto.artwork?.size1000?.takeIf { it.isNotBlank() }
+                            ?: dto.artwork?.size150?.takeIf { it.isNotBlank() }
+                        val artist = dto.user?.toArtistItem(fallbackPhotoUrl = trackArt) ?: return@forEach
+                        if (!seen.containsKey(artist.id)) {
+                            seen[artist.id] = artist
+                        }
+                    }
+                }
+                seen.values.toList()
+            }.onFailure { if (it is CancellationException) throw it }
+        }
 
     suspend fun searchArtists(query: String): Result<List<ArtistItem>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@withContext Result.success(emptyList())
         runCatching {
-            val response = audiusApi.searchUsers(query = trimmed, limit = 24)
+            val response = audiusApi.searchUsers(query = trimmed, limit = 30)
             response.data.orEmpty()
                 .mapNotNull { it.toArtistItem() }
                 .distinctBy { it.id }
         }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    private fun indianQueriesForGenre(genre: String): List<String> = when (genre) {
+        "Bollywood" -> listOf("Bollywood", "Hindi", "Arijit Singh")
+        "Punjabi" -> listOf("Punjabi", "Diljit Dosanjh", "AP Dhillon")
+        "Hindi Lofi" -> listOf("Hindi lofi", "Bollywood lofi", "Indian chill")
+        "Tamil" -> listOf("Tamil", "Anirudh", "A. R. Rahman")
+        "Telugu" -> listOf("Telugu", "Tollywood", "South Indian")
+        "Indian Indie" -> listOf("Indian indie", "Prateek Kuhad", "Ritviz")
+        "Sufi" -> listOf("Sufi", "Qawwali", "Atif Aslam")
+        "Desi Hip-Hop" -> listOf("Desi hip hop", "Indian rap", "Divine")
+        else -> listOf(genre)
     }
 }
 
