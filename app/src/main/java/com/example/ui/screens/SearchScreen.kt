@@ -28,10 +28,12 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +77,7 @@ fun SearchScreen(
     activeDownloads: Map<String, DownloadProgress> = emptyMap(),
     onDownloadTrack: (Track) -> Unit = {},
     onCancelDownload: (String) -> Unit = {},
+    showYouTubeSetupHint: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val glass = LocalGlassTokens.current
@@ -276,6 +279,47 @@ fun SearchScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f),
                                 )
+                            }
+                        }
+                    }
+                }
+                if (showYouTubeSetupHint) {
+                    item(key = "youtube_full_songs_hint") {
+                        GlassPanel(
+                            shape = RoundedCornerShape(20.dp),
+                            borderWidth = 0.9.dp,
+                            onClick = onOpenSettings,
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SmartDisplay,
+                                    contentDescription = null,
+                                    tint = glass.accentGlow.copy(alpha = 1f),
+                                    modifier = Modifier.size(24.dp),
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "Want full official songs?",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "Enable YouTube and add a free YouTube Data API key in Audio sources to play full-length official music videos (no 30s previews).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                TextButton(onClick = onOpenSettings) {
+                                    Text("Set up")
+                                }
                             }
                         }
                     }

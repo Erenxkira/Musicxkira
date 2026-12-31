@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +49,7 @@ import com.example.data.model.Track
 import com.example.ui.HomeUiState
 import com.example.ui.TrackListUiState
 import com.example.ui.components.GlassEmptyOrErrorState
+import com.example.ui.components.GlassPanel
 import com.example.ui.components.TrackArtworkImage
 import com.example.ui.components.UserAvatar
 import com.example.ui.theme.LocalGlassTokens
@@ -88,6 +90,9 @@ fun RadioScreen(
     }
     val audioPool = remember(trendingTracks, homeState.recommendedTracks) {
         (homeState.recommendedTracks + trendingTracks).distinctBy { it.id }
+    }
+    val liveStations = remember(trendingTracks) {
+        trendingTracks.filter { it.isLiveStream }.take(12)
     }
 
     val stations = remember(audioPool, trendingTracks, favorites, recentlyPlayed) {
@@ -292,6 +297,41 @@ fun RadioScreen(
                 }
             }
         }
+
+        if (liveStations.isNotEmpty()) {
+            item(key = "live_radio_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Live Radio",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFEF4444).copy(alpha = 0.2f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "LIVE",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFFF87171),
+                        )
+                    }
+                }
+            }
+
+            itemsIndexed(liveStations, key = { _, station -> "live_${station.id}" }) { index, station ->
+                LiveStationRowCard(
+                    station = station,
+                    onClick = { onPlayTracks(liveStations, index, false) },
+                )
+            }
+        }
     }
 }
 
@@ -440,6 +480,78 @@ private fun PersonalMixPosterCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+@Composable
+private fun LiveStationRowCard(
+    station: Track,
+    onClick: () -> Unit,
+) {
+    val glass = LocalGlassTokens.current
+    GlassPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("live_station_${station.id}"),
+        shape = RoundedCornerShape(20.dp),
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TrackArtworkImage(
+                artworkUrl = station.artworkSmallUrl ?: station.artworkUrl,
+                contentDescription = station.title,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.size(50.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = station.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = station.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (station.isVerified) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = "Popular verified station",
+                            tint = Color(0xFF60A5FA),
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(glass.accentGlow.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Play ${station.title}",
+                    tint = glass.accentGlow.copy(alpha = 1f),
+                )
+            }
         }
     }
 }

@@ -92,13 +92,8 @@ object NetworkModule {
             .create(YouTubeApi::class.java)
     }
 
-    private val iTunesClient: OkHttpClient by lazy {
-        val dispatcher = okhttp3.Dispatcher().apply {
-            maxRequests = 24
-            maxRequestsPerHost = 12
-        }
+    private val radioBrowserClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .dispatcher(dispatcher)
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS)
             .callTimeout(10, TimeUnit.SECONDS)
@@ -114,13 +109,13 @@ object NetworkModule {
             .build()
     }
 
-    val iTunesApi: ITunesApi by lazy {
+    val radioBrowserApi: RadioBrowserApi by lazy {
         Retrofit.Builder()
-            .baseUrl(ITunesApi.BASE_URL)
-            .client(iTunesClient)
+            .baseUrl(RadioBrowserApi.BASE_URL)
+            .client(radioBrowserClient)
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
-            .create(ITunesApi::class.java)
+            .create(RadioBrowserApi::class.java)
     }
 
     val downloadClient: OkHttpClient by lazy {

@@ -127,6 +127,7 @@ fun HomeScreen(
     val speedDialTracks = remember(recentlyPlayed, favorites, state.recommendedTracks, audioTracks) {
         diversifyByArtist(
             (state.recommendedTracks + audioTracks + favorites + recentlyPlayed)
+                .filterNot { it.isPreview }
                 .distinctBy { it.id },
             maxPerArtist = 2,
         ).take(9)
@@ -135,7 +136,7 @@ fun HomeScreen(
     val daylistTracks = remember(state.recommendedTracks, audioTracks, favorites) {
         diversifyByArtist(
             (state.recommendedTracks + audioTracks + favorites)
-                .filterNot { it.isYouTube }
+                .filterNot { it.isYouTube || it.isPreview }
                 .distinctBy { it.id },
             maxPerArtist = 2,
         ).take(40)

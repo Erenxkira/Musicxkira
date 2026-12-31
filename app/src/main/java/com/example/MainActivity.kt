@@ -441,6 +441,7 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                                         activeDownloads = activeDownloads,
                                         onDownloadTrack = viewModel::downloadTrack,
                                         onCancelDownload = viewModel::cancelDownload,
+                                        showYouTubeSetupHint = !settings.youtubeEnabled || settings.youtubeApiKey.isBlank(),
                                     )
 
                                     AppDestination.LIBRARY -> LibraryScreen(

@@ -43,6 +43,27 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
+/**
+ * Prevents a single artist or spam uploader from monopolizing any feed or Quick Picks list.
+ */
+fun diversifyByArtist(tracks: List<Track>, maxPerArtist: Int = 2): List<Track> {
+    if (tracks.isEmpty()) return tracks
+    val counts = HashMap<String, Int>()
+    val result = ArrayList<Track>(tracks.size)
+    val overflow = ArrayList<Track>()
+    for (track in tracks) {
+        val artistKey = track.artist.lowercase().split(",", "&", "feat.", "ft.").firstOrNull()?.trim().orEmpty()
+        val used = counts[artistKey] ?: 0
+        if (artistKey.isEmpty() || used < maxPerArtist) {
+            counts[artistKey] = used + 1
+            result.add(track)
+        } else {
+            overflow.add(track)
+        }
+    }
+    return if (result.size >= 12) result else (result + overflow).distinctBy { it.id }
+}
+
 class MusicRepository(private val audiusApi: AudiusApi) {
     private data class CacheEntry<T>(val data: T, val timestampMs: Long)
 
@@ -669,18 +690,24 @@ class LibraryRepository(private val dao: LibraryDao) {
 }
 
 class YouTubeRepository(private val youtubeApi: YouTubeApi) {
-    suspend fun getTrendingMusicVideos(apiKey: String): Result<List<Track>> =
+    suspend fun getTrendingMusicVideos(
+        apiKey: String,
+        regionCode: String? = null,
+    ): Result<List<Track>> =
         withContext(Dispatchers.IO) {
             val cleanKey = apiKey.trim()
             if (cleanKey.isEmpty()) {
                 return@withContext Result.failure(
                     IllegalStateException(
-                        "Add your YouTube Data API v3 key in Settings → Music Sources to use YouTube."
+                        "Add your YouTube Data API v3 key in Settings → Audio sources to use YouTube."
                     )
                 )
             }
             try {
-                val resp = youtubeApi.getPopularMusicVideos(apiKey = cleanKey)
+                val resp = youtubeApi.getPopularMusicVideos(
+                    regionCode = regionCode,
+                    apiKey = cleanKey,
+                )
                 if (!resp.isSuccessful) {
                     val errorMsg = YouTubeApiParser.parseHttpError(
                         resp.code(),
@@ -709,7 +736,7 @@ class YouTubeRepository(private val youtubeApi: YouTubeApi) {
             if (cleanKey.isEmpty()) {
                 return@withContext Result.failure(
                     IllegalStateException(
-                        "Add your YouTube Data API v3 key in Settings → Music Sources to search YouTube."
+                        "Add your YouTube Data API v3 key in Settings → Audio sources to search YouTube."
                     )
                 )
             }

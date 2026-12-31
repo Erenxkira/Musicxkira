@@ -31,6 +31,7 @@ interface YouTubeApi {
         @Query("part") part: String = "snippet,contentDetails,status",
         @Query("chart") chart: String = "mostPopular",
         @Query("videoCategoryId") videoCategoryId: String = "10", // Music category
+        @Query("regionCode") regionCode: String? = null,
         @Query("maxResults") maxResults: Int = 20,
         @Query("key") apiKey: String,
     ): Response<YouTubeVideosResponseDto>
@@ -158,7 +159,7 @@ object YouTubeApiParser {
                 combined.contains("api_key_invalid") ||
                 combined.contains("api key not valid") ||
                 combined.contains("missing api key") ->
-                "Invalid YouTube API key. Double-check the key in Settings → Music Sources."
+                "Invalid YouTube API key. Double-check the key in Settings → Audio sources."
 
             combined.contains("accessnotconfigured") ||
                 combined.contains("has not been used in project") ||
