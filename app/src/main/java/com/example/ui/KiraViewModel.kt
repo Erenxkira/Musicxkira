@@ -162,7 +162,10 @@ class KiraViewModel(
             isBuiltIn = true,
             trackCount = locals.size,
         )
-        val rawList = listOf(builtInAudius, builtInIndiaRadio, builtInYouTube, builtInLocal) + custom
+        val hydratedCustom = custom.map { src ->
+            src.copy(apiKey = currentSettings.customApiKeys[src.id].orEmpty())
+        }
+        val rawList = listOf(builtInAudius, builtInIndiaRadio, builtInYouTube, builtInLocal) + hydratedCustom
         val orderList = currentSettings.sourceOrderCsv
             .split(",")
             .map { it.trim() }
@@ -783,11 +786,13 @@ class KiraViewModel(
                     }
                 } else null
 
-                val customJobs = customEnabled.map { source ->
-                    launch {
-                        val list = withTimeoutOrNull(7_000L) {
-                            sourcesRepository.loadTracksFromCustomSource(source)
-                        }.orEmpty()
+                val customJobs = customEnabled
+                    .filter { it.type != MusicSourceType.CUSTOM_API }
+                    .map { source ->
+                        launch {
+                            val list = withTimeoutOrNull(7_000L) {
+                                sourcesRepository.loadTracksFromCustomSource(source)
+                            }.orEmpty()
                         if (list.isNotEmpty()) {
                             buckets[source.id] = list
                             publishIfNonEmpty()
@@ -904,11 +909,17 @@ class KiraViewModel(
 
             val customDeferreds = customEnabled.map { source ->
                 source.id to async {
-                    sourcesRepository.loadTracksFromCustomSource(source).filter { track ->
-                        track.title.lowercase().contains(needle) ||
-                            track.artist.lowercase().contains(needle) ||
-                            (track.genre?.lowercase()?.contains(needle) == true) ||
-                            track.sourceName.lowercase().contains(needle)
+                    if (source.type == MusicSourceType.CUSTOM_API) {
+                        withTimeoutOrNull(7_000L) {
+                            sourcesRepository.searchCustomApi(source, query)
+                        }.orEmpty()
+                    } else {
+                        sourcesRepository.loadTracksFromCustomSource(source).filter { track ->
+                            track.title.lowercase().contains(needle) ||
+                                track.artist.lowercase().contains(needle) ||
+                                (track.genre?.lowercase()?.contains(needle) == true) ||
+                                track.sourceName.lowercase().contains(needle)
+                        }
                     }
                 }
             }
@@ -935,11 +946,20 @@ class KiraViewModel(
         }
 
         val combined = buildList {
-            buckets[defaultSourceId]?.let { addAll(it) }
+            // In Search, always place official YouTube results first when configured so original songs appear at the top
+            if (youtubeEnabled && ytApiKey.isNotBlank()) {
+                buckets[AppSettings.BUILTIN_YOUTUBE_ID]?.let { addAll(it) }
+            }
+            if (defaultSourceId != AppSettings.BUILTIN_YOUTUBE_ID || !youtubeEnabled || ytApiKey.isBlank()) {
+                buckets[defaultSourceId]?.let { addAll(it) }
+            }
             currentSources.forEach { src ->
-                if (src.id != defaultSourceId) {
+                if (src.id != defaultSourceId && src.id != AppSettings.BUILTIN_YOUTUBE_ID) {
                     buckets[src.id]?.let { addAll(it) }
                 }
+            }
+            if (!(youtubeEnabled && ytApiKey.isNotBlank())) {
+                buckets[AppSettings.BUILTIN_YOUTUBE_ID]?.let { addAll(it) }
             }
         }.distinctBy { it.id }
 
@@ -1145,8 +1165,14 @@ class KiraViewModel(
     }
 
     fun saveYouTubeApiKey(apiKey: String) {
+        val cleaned = apiKey.trim()
         viewModelScope.launch {
-            settingsStore.update { it.copy(youtubeApiKey = apiKey.trim()) }
+            settingsStore.update {
+                it.copy(
+                    youtubeApiKey = cleaned,
+                    youtubeEnabled = if (cleaned.isNotEmpty()) true else it.youtubeEnabled,
+                )
+            }
             _youtubeKeyTestResult.value = SourceTestResult.Idle
         }
     }
@@ -1220,11 +1246,11 @@ class KiraViewModel(
         }
     }
 
-    fun testCustomSource(type: MusicSourceType, url: String) {
+    fun testCustomSource(type: MusicSourceType, url: String, apiKey: String = "") {
         testJob?.cancel()
         _sourceTestResult.value = SourceTestResult.Testing
         testJob = viewModelScope.launch {
-            _sourceTestResult.value = sourcesRepository.testSource(type, url)
+            _sourceTestResult.value = sourcesRepository.testSource(type, url, apiKey)
         }
     }
 
@@ -1241,12 +1267,13 @@ class KiraViewModel(
         artist: String,
         artworkUrl: String,
         lyricsUrl: String,
+        apiKey: String = "",
     ) {
         viewModelScope.launch {
             val existingEnabled = id?.let { targetId ->
                 allSources.value.firstOrNull { it.id == targetId }?.isEnabled
             } ?: true
-            sourcesRepository.saveCustomSource(
+            val savedId = sourcesRepository.saveCustomSource(
                 id = id,
                 name = name,
                 type = type,
@@ -1256,6 +1283,16 @@ class KiraViewModel(
                 lyricsUrl = lyricsUrl,
                 isEnabled = existingEnabled,
             )
+            val cleanKey = apiKey.trim()
+            settingsStore.update { current ->
+                val updatedMap = current.customApiKeys.toMutableMap()
+                if (cleanKey.isNotEmpty() && type == MusicSourceType.CUSTOM_API) {
+                    updatedMap[savedId] = cleanKey
+                } else {
+                    updatedMap.remove(savedId)
+                }
+                current.copy(customApiKeys = updatedMap)
+            }
             _sourceTestResult.value = SourceTestResult.Idle
         }
     }
@@ -1263,8 +1300,16 @@ class KiraViewModel(
     fun deleteCustomSource(sourceId: String) {
         viewModelScope.launch {
             sourcesRepository.deleteCustomSource(sourceId)
-            if (settings.value.defaultSourceId == sourceId) {
-                settingsStore.update { it.copy(defaultSourceId = AppSettings.BUILTIN_AUDIUS_ID) }
+            settingsStore.update { current ->
+                val updatedMap = current.customApiKeys.toMutableMap().apply { remove(sourceId) }
+                current.copy(
+                    customApiKeys = updatedMap,
+                    defaultSourceId = if (current.defaultSourceId == sourceId) {
+                        AppSettings.BUILTIN_AUDIUS_ID
+                    } else {
+                        current.defaultSourceId
+                    },
+                )
             }
         }
     }

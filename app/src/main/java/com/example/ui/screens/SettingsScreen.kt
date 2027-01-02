@@ -137,9 +137,12 @@ fun SettingsScreen(
     onSignedOut: () -> Unit = {},
     onEditFavoriteArtists: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    startOnAudioSources: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    var currentRoute by rememberSaveable { mutableStateOf(SettingsRoute.HUB) }
+    var currentRoute by rememberSaveable(startOnAudioSources) {
+        mutableStateOf(if (startOnAudioSources) SettingsRoute.AUDIO_SOURCES else SettingsRoute.HUB)
+    }
 
     AnimatedContent(
         targetState = currentRoute,

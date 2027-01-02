@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Api
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
@@ -240,6 +241,7 @@ private fun SourcePriorityCard(
         !source.isEnabled -> "Off"
         source.type == MusicSourceType.YOUTUBE && savedYouTubeApiKey.isBlank() -> "API key needed"
         source.type == MusicSourceType.LOCAL -> "$localTrackCount imported"
+        source.type == MusicSourceType.CUSTOM_API -> if (source.apiKey.isNotBlank()) "API key saved" else "Custom API"
         else -> "Ready"
     }
     val icon = when (source.type) {
@@ -249,6 +251,7 @@ private fun SourcePriorityCard(
         MusicSourceType.DIRECT_AUDIO -> Icons.Rounded.Link
         MusicSourceType.RADIO_STREAM -> Icons.Rounded.Radio
         MusicSourceType.JSON_PLAYLIST -> Icons.Rounded.ViewList
+        MusicSourceType.CUSTOM_API -> Icons.Rounded.Api
     }
 
     GlassPanel(

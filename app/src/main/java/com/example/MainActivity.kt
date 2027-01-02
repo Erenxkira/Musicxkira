@@ -240,6 +240,7 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.HOME) }
     var isNowPlayingExpanded by rememberSaveable { mutableStateOf(false) }
     var isSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    var openSettingsToAudioSources by rememberSaveable { mutableStateOf(false) }
     var isAboutOpen by rememberSaveable { mutableStateOf(false) }
     var isAccountSheetOpen by remember { mutableStateOf(false) }
     var isEditingArtists by rememberSaveable { mutableStateOf(false) }
@@ -436,7 +437,14 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                                         },
                                         onToggleFavorite = viewModel::toggleFavorite,
                                         onAddToPlaylist = { trackForPlaylistSheet = it },
-                                        onOpenSettings = { isSettingsOpen = true },
+                                        onOpenSettings = {
+                                            openSettingsToAudioSources = false
+                                            isSettingsOpen = true
+                                        },
+                                        onOpenAudioSources = {
+                                            openSettingsToAudioSources = true
+                                            isSettingsOpen = true
+                                        },
                                         downloadedIds = downloadedIds,
                                         activeDownloads = activeDownloads,
                                         onDownloadTrack = viewModel::downloadTrack,
@@ -712,7 +720,11 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                     audioFormat = playbackState.audioFormat,
                     effectsStatus = effectsStatus,
                     youtubeKeyTestResult = youtubeKeyTestResult,
-                    onBack = { isSettingsOpen = false },
+                    startOnAudioSources = openSettingsToAudioSources,
+                    onBack = {
+                        isSettingsOpen = false
+                        openSettingsToAudioSources = false
+                    },
                     onUpdateSettings = viewModel::updateSettings,
                     onResetDefaults = viewModel::resetCustomizationDefaults,
                     onResetTips = viewModel::resetTips,
@@ -975,7 +987,7 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                     testResult = sourceTestResult,
                     onTestSource = viewModel::testCustomSource,
                     onClearTestResult = viewModel::clearSourceTestResult,
-                    onSave = { id, name, type, url, artist, artworkUrl, lyricsUrl ->
+                    onSave = { id, name, type, url, artist, artworkUrl, lyricsUrl, apiKey ->
                         viewModel.saveCustomSource(
                             id = id,
                             name = name,
@@ -984,6 +996,7 @@ private fun KiraMusicApp(viewModel: KiraViewModel) {
                             artist = artist,
                             artworkUrl = artworkUrl,
                             lyricsUrl = lyricsUrl,
+                            apiKey = apiKey,
                         )
                         showAddSourceSheet = false
                         editingSource = null

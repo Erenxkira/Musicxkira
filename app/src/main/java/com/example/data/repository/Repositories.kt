@@ -225,10 +225,47 @@ class MusicRepository(private val audiusApi: AudiusApi) {
             }
             runCatching {
                 val response = audiusApi.searchTracks(query = trimmed, limit = limit, offset = offset)
-                val items = rankAndDiversifyAudius(
-                    response.data.orEmpty().mapNotNull { it.toDomain() },
-                    maxPerArtist = 3,
+                val qLower = trimmed.lowercase()
+                val queryTokens = qLower.split(Regex("\\s+")).filter { it.length >= 2 }
+                val allowLongForm = listOf("mix", "set", "podcast", "radio", "lofi", "nonstop", "non-stop", "jukebox", "mashup")
+                    .any { qLower.contains(it) }
+
+                val rawTracks = response.data.orEmpty()
+                    .mapNotNull { it.toDomain() }
+                    .distinctBy { it.id }
+                    .filter { track ->
+                        allowLongForm || track.durationSeconds <= 0 || track.durationSeconds <= 18 * 60
+                    }
+
+                fun relevanceScore(track: Track): Int {
+                    val titleLower = track.title.lowercase()
+                    val artistLower = track.artist.lowercase()
+                    var score = 0
+                    if (titleLower == qLower) score += 100
+                    else if (titleLower.startsWith(qLower)) score += 60
+                    else if (titleLower.contains(qLower)) score += 45
+
+                    if (artistLower == qLower) score += 50
+                    else if (artistLower.contains(qLower)) score += 30
+
+                    if (queryTokens.isNotEmpty()) {
+                        val combined = "$titleLower $artistLower"
+                        val matchedTokens = queryTokens.count { combined.contains(it) }
+                        if (matchedTokens == queryTokens.size) score += 35
+                        else score += matchedTokens * 8
+                    }
+
+                    if (track.isVerified) score += 12
+                    if (track.artworkSmallUrl != null || track.artworkUrl != null) score += 5
+                    return score
+                }
+
+                val ranked = rawTracks.sortedWith(
+                    compareByDescending<Track> { relevanceScore(it) }
+                        .thenByDescending { it.isVerified }
+                        .thenByDescending { it.playCount + it.favoriteCount * 5L }
                 )
+                val items = diversifyByArtist(ranked, maxPerArtist = 2)
                 if (items.isNotEmpty()) {
                     searchCache[key] = CacheEntry(items, System.currentTimeMillis())
                 }
@@ -496,12 +533,20 @@ class SourcesRepository(
         list.map { it.toDomain() }
     }
 
-    suspend fun testSource(type: MusicSourceType, url: String): SourceTestResult {
-        return customSourceService.testSource(type, url)
+    suspend fun testSource(
+        type: MusicSourceType,
+        url: String,
+        apiKey: String = "",
+    ): SourceTestResult {
+        return customSourceService.testSource(type, url, apiKey)
     }
 
     suspend fun loadTracksFromCustomSource(source: MusicSourceItem): List<Track> {
         return customSourceService.loadTracksFromSource(source)
+    }
+
+    suspend fun searchCustomApi(source: MusicSourceItem, query: String): List<Track> {
+        return customSourceService.searchCustomApi(source, query)
     }
 
     suspend fun saveCustomSource(

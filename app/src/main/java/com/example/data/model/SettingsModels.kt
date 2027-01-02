@@ -81,6 +81,7 @@ enum class MusicSourceType(val label: String) {
     DIRECT_AUDIO("Direct audio URL"),
     RADIO_STREAM("Radio stream"),
     JSON_PLAYLIST("JSON playlist"),
+    CUSTOM_API("Custom API"),
 }
 
 @Immutable
@@ -155,6 +156,7 @@ data class AppSettings(
     val localFilesEnabled: Boolean = true,
     val youtubeEnabled: Boolean = false,
     val youtubeApiKey: String = "",
+    val customApiKeys: Map<String, String> = emptyMap(),
     val defaultSourceId: String = BUILTIN_AUDIUS_ID,
     val sourceOrderCsv: String = "",
 ) {
@@ -191,6 +193,7 @@ data class MusicSourceItem(
     val artist: String = "",
     val artworkUrl: String = "",
     val lyricsUrl: String = "",
+    val apiKey: String = "",
     val isEnabled: Boolean = true,
     val isBuiltIn: Boolean = false,
     val trackCount: Int = 0,
@@ -224,3 +227,15 @@ const val JSON_PLAYLIST_EXAMPLE = """[
     "lyricsUrl": "https://example.com/lyrics/midnight.lrc"
   }
 ]"""
+
+const val CUSTOM_API_EXAMPLE = """{
+  "results": [
+    {
+      "title": "Song Title",
+      "artist": "Artist Name",
+      "audioUrl": "https://api.example.com/stream/track.mp3",
+      "artworkUrl": "https://api.example.com/art/cover.jpg",
+      "duration": 215
+    }
+  ]
+}"""

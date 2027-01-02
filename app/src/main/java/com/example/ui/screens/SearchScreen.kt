@@ -21,14 +21,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import android.net.Uri
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -73,6 +78,7 @@ fun SearchScreen(
     onToggleFavorite: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAudioSources: () -> Unit = onOpenSettings,
     downloadedIds: Set<String> = emptySet(),
     activeDownloads: Map<String, DownloadProgress> = emptyMap(),
     onDownloadTrack: (Track) -> Unit = {},
@@ -82,6 +88,7 @@ fun SearchScreen(
 ) {
     val glass = LocalGlassTokens.current
     val focusManager = LocalFocusManager.current
+    val uriHandler = LocalUriHandler.current
 
     Column(
         modifier = modifier
@@ -288,37 +295,78 @@ fun SearchScreen(
                         GlassPanel(
                             shape = RoundedCornerShape(20.dp),
                             borderWidth = 0.9.dp,
-                            onClick = onOpenSettings,
+                            onClick = onOpenAudioSources,
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SmartDisplay,
-                                    contentDescription = null,
-                                    tint = glass.accentGlow.copy(alpha = 1f),
-                                    modifier = Modifier.size(24.dp),
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Text(
-                                        text = "Want full official songs?",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                    Icon(
+                                        imageVector = Icons.Rounded.SmartDisplay,
+                                        contentDescription = null,
+                                        tint = glass.accentGlow.copy(alpha = 1f),
+                                        modifier = Modifier.size(24.dp),
                                     )
-                                    Text(
-                                        text = "Enable YouTube and add a free YouTube Data API key in Audio sources to play full-length official music videos (no 30s previews).",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = "Search all original full songs",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = "Audius only hosts indie uploads. Add a free YouTube Data API v3 key to search & play original studio songs right inside KiraTune.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
-                                TextButton(onClick = onOpenSettings) {
-                                    Text("Set up")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = onOpenAudioSources,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("setup_youtube_api_button"),
+                                    ) {
+                                        Text("Add free API key")
+                                    }
+                                    if (state.query.trim().isNotEmpty()) {
+                                        TextButton(
+                                            onClick = {
+                                                val encoded = Uri.encode(state.query.trim())
+                                                runCatching {
+                                                    uriHandler.openUri("https://music.youtube.com/search?q=$encoded")
+                                                }
+                                            },
+                                            colors = ButtonDefaults.textButtonColors(
+                                                contentColor = glass.accentGlow.copy(alpha = 1f),
+                                            ),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("open_yt_music_search_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.OpenInNew,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("YouTube Music")
+                                        }
+                                    }
                                 }
                             }
                         }

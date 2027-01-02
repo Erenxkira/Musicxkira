@@ -117,6 +117,7 @@ class SettingsStore(private val context: Context) {
         val localFilesEnabled = booleanPreferencesKey("local_files_enabled")
         val youtubeEnabled = booleanPreferencesKey("youtube_enabled")
         val youtubeApiKey = stringPreferencesKey("youtube_api_key")
+        val customApiKeysJson = stringPreferencesKey("custom_api_keys_json")
         val defaultSourceId = stringPreferencesKey("default_source_id")
         val sourceOrderCsv = stringPreferencesKey("source_order_csv")
 
@@ -197,6 +198,7 @@ class SettingsStore(private val context: Context) {
         localFilesEnabled = prefs[Keys.localFilesEnabled] ?: true,
         youtubeEnabled = prefs[Keys.youtubeEnabled] ?: false,
         youtubeApiKey = prefs[Keys.youtubeApiKey].orEmpty(),
+        customApiKeys = decodeStringMap(prefs[Keys.customApiKeysJson]),
         defaultSourceId = prefs[Keys.defaultSourceId] ?: AppSettings.BUILTIN_AUDIUS_ID,
         sourceOrderCsv = prefs[Keys.sourceOrderCsv].orEmpty(),
     )
@@ -292,6 +294,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.localFilesEnabled] = next.localFilesEnabled
             prefs[Keys.youtubeEnabled] = next.youtubeEnabled
             prefs[Keys.youtubeApiKey] = next.youtubeApiKey.trim()
+            prefs[Keys.customApiKeysJson] = encodeStringMap(next.customApiKeys)
             prefs[Keys.defaultSourceId] = next.defaultSourceId
             prefs[Keys.sourceOrderCsv] = next.sourceOrderCsv
         }
@@ -305,10 +308,40 @@ class SettingsStore(private val context: Context) {
                 localFilesEnabled = current.localFilesEnabled,
                 youtubeEnabled = current.youtubeEnabled,
                 youtubeApiKey = current.youtubeApiKey,
+                customApiKeys = current.customApiKeys,
                 defaultSourceId = current.defaultSourceId,
                 sourceOrderCsv = current.sourceOrderCsv,
             )
         }
+    }
+
+    private fun encodeStringMap(map: Map<String, String>): String {
+        return runCatching {
+            val obj = JSONObject()
+            map.forEach { (k, v) ->
+                if (k.isNotBlank() && v.isNotBlank()) {
+                    obj.put(k, v.trim())
+                }
+            }
+            obj.toString()
+        }.getOrDefault("{}")
+    }
+
+    private fun decodeStringMap(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val value = obj.optString(key).trim()
+                    if (key.isNotBlank() && value.isNotBlank()) {
+                        put(key, value)
+                    }
+                }
+            }
+        }.getOrDefault(emptyMap())
     }
 
     private fun encodeArtists(artists: List<ArtistItem>): String {
